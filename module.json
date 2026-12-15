@@ -1,0 +1,37 @@
+{
+  "id": "easy-three-r",
+  "title": "Easy 3R",
+  "description": "3R 规则自动化、战斗 HUD 与世界时间轴的单模块整合版，面向 D35E 与中文 3R 合集。",
+  "version": "0.1.0",
+  "url": "https://github.com/Kleinbo/Easy-three-r",
+  "manifest": "https://raw.githubusercontent.com/Kleinbo/Easy-three-r/main/module.json",
+  "download": "https://github.com/Kleinbo/Easy-three-r/archive/refs/heads/main.zip",
+  "authors": [
+    {
+      "name": "Kleinbo"
+    }
+  ],
+  "esmodules": [
+    "scripts/main.js"
+  ],
+  "styles": [
+    "styles/hud.css",
+    "styles/timeline.css"
+  ],
+  "compatibility": {
+    "minimum": "13.351",
+    "verified": "14"
+  },
+  "relationships": {
+    "systems": [
+      {
+        "id": "D35E",
+        "type": "system",
+        "compatibility": {
+          "minimum": "3.1.0"
+        }
+      }
+    ]
+  },
+  "flags": {}
+}

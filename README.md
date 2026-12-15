@@ -1,0 +1,46 @@
+# Easy 3R
+
+面向 **D35E 系统 + 中文 3R 合集（`zzzzz_3r_chn`）** 的单模块整合版：把战斗 HUD、世界时间轴和 3R 规则自动化放进同一个 Foundry VTT 模块，共用 `easy-three-r` 模块 ID、模板、样式、计时与 API。
+
+> 当前版本：`0.1.0`，**骨架阶段**。HUD 与时间轴已合并；规则自动化目前只落地了「全防御」示例，更多 3R 通用规则在路线图中。代码已做静态检查，未在运行中的 Foundry 世界做实测。
+
+## 安装
+
+1. 停用并删除旧模块：`three-r-combat-hud`、`d35e-world-timeline`、`samson-3r-automation`，避免重复 HUD、重复计时和旧私人规则触发。
+2. 将本仓库目录放到 Foundry 的 `modules/easy-three-r`（或通过 manifest URL 安装）。
+3. 世界启用 `Easy 3R`，重载世界。
+4. 旧角色身上以旧模块 ID 写入的 flag（如 `samson-3r-automation` 的 `nextSwiftSpent`）不会自动迁移，首次使用前请清理或重新记录。
+
+## 模块结构
+
+```text
+module.json
+scripts/
+  main.js                 统一入口，挂载 game.modules.get("easy-three-r").api
+  constants.js            MODULE_ID / VERSION / ROUND_SECONDS
+  hud-main.js             HUD 初始化（原 three-r-combat-hud）
+  hud.js, model.js, ...   HUD 界面与操作
+  timeline-main.js        时间轴（原 d35e-world-timeline）
+  rest.js, surface.js ... 时间轴附属功能
+  automation/
+    main.js               规则自动化入口
+    common-actions.js     通用动作（全防御）
+    sources.js            中文合集 pack 定位
+templates/                HUD 与时间轴模板
+styles/                   HUD 与时间轴样式
+docs/
+  AUDIT.md                旧自动化模块审阅结论
+  DESIGN.md               合并架构与规则自动化路线图
+```
+
+HUD、时间轴与自动化之间不再走第三方模块查找或兼容 API：`hud.js` 直接导入自动化的 `applyCommonAction`，`rest.js` 直接调用同一模块实例的 `api.processTime`，所有计时/状态读取统一使用 `easy-three-r` flag。
+
+## 验证状态
+
+- 已做：文件级合并、旧模块 ID 引用清理、Node 语法检查。
+- 未做：Foundry 内实际运行、D35E 数据交互、战斗回合/时间推进实测。
+- 已知保留的兼容字符串：HUD 根元素 `id="three-r-combat-hud"`（CSS 选择器依赖）、时间轴 App id/class `d35e-world-timeline`、日历导入格式 `d35e-world-timeline-calendar`。这些是界面/数据格式标识，不是旧模块依赖。
+
+## 许可
+
+见 [LICENSE](LICENSE)。
