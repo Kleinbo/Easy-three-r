@@ -48,6 +48,7 @@ automation/
   predicates.js      规则生效条件判定
   conditions.js      D35E 原生状态入口与系统已处理清单
   common-actions.js  动作级处理器（全防御、防御式战斗、冲锋）
+  presets.js         GM 临时私设效果预设
   main.js            注册与 API 导出
 ```
 
@@ -73,15 +74,37 @@ automation/
 - 擒抱、借机攻击提醒、专注检定等继续走 HUD 声明或手动提醒；涉及原生窗口的动作以 D35E 实际处理为准，避免重复施加。
 - 每个动作在无法自动施加时回到 HUD 声明路径。
 
-**阶段 4：条件与状态收益（已建入口，部分完成）**
+**阶段 4：条件与状态收益（已建入口）**
 - D35E 3.1.0 已在角色准备/攻击窗口中自动处理以下状态：目盲、炫目、耳聋、纠缠、被擒抱、无助、麻痹、被压制、恐惧、恶心、震慑、疲乏、力竭、颤栗、俯卧。自动化不重复施加这些惩罚。
 - `conditions.set(actor, key, active)` 只设置 D35E 原生 `system.attributes.conditions.*` 标记；HUD 的卧倒/起身已改走该入口。
-- 夹击、潜行、专注等尚未由系统全自动处理的项目仍由 HUD 提示或 DM 裁定；后续再按需增加规则处理器。
+- D35E 自身提供夹击/威胁检测（世界设置 `automate-flanking-threat`，默认关闭；开启后原生攻击窗口会自动勾选夹击）和角色卡上的专注检定；自动化只保留 HUD 提醒，不重复实现。
+- 潜行/移动减值等仍需 DM 按实际场景裁定的项目继续走 HUD 提示，避免过度自动化。
 - 规则保持“仅提醒/自动施加”的边界，避免过度自动化。
+
+**阶段 5：GM 临时私设效果预设（已建入口）**
+- `presets.save(id, preset)` 把一份带加值类型、描述和持续时间的临时效果写入世界设置 `temporaryPresets`；写入前校验 ID、加值类型与 changes 格式。
+- `presets.apply(actor, id)` 按 ID 把预设施加为 D35E buff，复用时替换同名效果，并沿用统一计时/到期队列。
+- `presets.list/get/remove` 管理预设；预设不绑定任何角色，不读取旧模块 flag。
+- 示例宏（以 GM 身份执行）：
+
+```js
+const api = game.modules.get("easy-three-r").api;
+await api.presets.save("homebrew-bless", {
+  name: "私设：祝福",
+  rounds: 10,
+  changes: [
+    ["1", "attack", "all", "morale"],
+    ["1", "saves", "all", "morale"]
+  ],
+  description: "临时私设：攻击与豁免 +1 士气。"
+});
+await api.presets.apply(token.actor, "homebrew-bless");
+```
 
 ## 尚未验证
 
 - Foundry 13/14 与 D35E 3.1+ 的实际加载、模板渲染、样式表现。
 - 全防御 buff 在 D35E 中的 `changes` 格式与到期删除行为。
 - 防御式战斗/冲锋 buff 是否与 D35E 原生攻击窗口的勾选时机、回合推进和到期队列一致。
+- 临时私设预设经 `game.settings` 世界设置持久化与施加时，D35E `changes` 目标/子目标字段在实际角色卡上的表现。
 - 时间轴旧数据（`d35e-world-timeline` flag）迁移策略：当前未迁移，只统一新写入数据。

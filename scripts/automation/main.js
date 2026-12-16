@@ -11,6 +11,10 @@ import {
   buildContentIndex, findContent, searchContent, clearContentIndex, extractAliases
 } from "./content-index.js";
 import { CONDITION_KEYS, getCondition, setCondition, isSystemHandledCondition } from "./conditions.js";
+import {
+  PRESETS_SETTING, normalizePreset, normalizePresetId,
+  listPresets, getPreset, savePreset, deletePreset, applyPreset
+} from "./presets.js";
 
 /**
  * Entry point for the 3R rule automation skeleton.
@@ -41,6 +45,16 @@ export const automationApi = {
     set: setCondition,
     isSystemHandled: isSystemHandledCondition
   },
+  presets: {
+    setting: PRESETS_SETTING,
+    normalize: normalizePreset,
+    normalizeId: normalizePresetId,
+    list: listPresets,
+    get: getPreset,
+    save: savePreset,
+    remove: deletePreset,
+    apply: applyPreset
+  },
   effects: {
     key: effectKey,
     timedBuffData,
@@ -58,6 +72,18 @@ export const automationApi = {
     clear: clearContentIndex
   }
 };
+
+Hooks.once("init", () => {
+  if (!game.settings?.register) return;
+  game.settings.register(MODULE_ID, PRESETS_SETTING, {
+    name: "Easy 3R 临时私设效果",
+    hint: "由 GM 宏或 API 写入的临时效果预设，不属于任何角色专用规则。",
+    scope: "world",
+    config: false,
+    type: Object,
+    default: {}
+  });
+});
 
 Hooks.once("ready", () => {
   if (!isD35E()) return;
