@@ -15,6 +15,10 @@
 - `scripts/automation/main.js`：规则自动化入口。
   - `common-actions.js`：通用动作（当前：全防御）。
   - `sources.js`：`zzzzz_3r_chn` pack 名到 Foundry collection 的映射。
+  - `effects.js`：`timedBuffData` / `replaceTimedBuff` / 统一计时读取。
+  - `bonus-types.js`：3R 加值类型、别名归一化与 `stackBonusRows` 叠层工具。
+  - `predicates.js`：规则生效条件判定（状态、技能、效果、组合条件）。
+  - `content-index.js`：中文合集名称索引（中英混排别名、搜索）。
 
 ## 已完成的直接整合点
 
@@ -36,26 +40,32 @@ main.js         注册与生命周期
 
 ```text
 automation/
-  content/      中文合集索引：名称规范化、pack 查询、缓存（不写世界）
-  effects/      临时 buff、加值类型、叠层、计时封装
-  rules/        通用 3R 规则处理器（按触发时机注册）
-  actions/      玩家可点的动作入口与 HUD 适配
+  sources.js         中文合集 pack 列表与 collection 映射
+  content-index.js   中文合集名称索引：别名归一化、pack 查询、缓存（不写世界）
+  effects.js         临时 buff 构造/替换、统一计时与到期读取
+  bonus-types.js     加值类型表、别名归一化、同名取高/叠层工具
+  predicates.js      规则生效条件判定
+  common-actions.js  动作级处理器（当前：全防御）
+  main.js            注册与 API 导出
 ```
 
 ## 3R 规则落地顺序
 
-**阶段 1：效果与计时基础**
-- 抽取 `timedBuff` / `timedEffect` 辅助函数，统一 `flags.easy-three-r` 的 `key/timer/expiresAt/source`。
-- 建立加值类型表（dodge/deflection/natural/armor/shield/insight/luck/morale/env/competence/size/resistance 等）与“同名取高”叠加工具。
-- 提供“生效条件”结构（姿态、装备、目标状态、是否启用规则），但不自动改写 D35E 原生角色卡。
+**阶段 1：效果与计时基础（已完成）**
+- `timedBuffData` 统一生成 D35E buff 数据与 `flags.easy-three-r` 的 `key/timer/expiresAt/source`；`replaceTimedBuff` 按 key 替换。
+- 加值类型表与别名归一化；`stackBonusRows` 负责同名取高、无名/减值相加、同一 `sourceKey` 不重复叠加。
+- `satisfiesRequirement` 支持状态、技能等级、激活效果、条目 key 与 all/any/not 组合。
+- 这些工具只读取/构造数据，不自动改写 D35E 原生角色卡。
 
-**阶段 2：中文合集索引**
-- 建立 `zzzzz_3r_chn` pack 的延迟索引，支持中文名与括号内英文名匹配。
-- 处理包内条目名混排（如「飞跑Run」）与乱码风险，只读取 ASCII 可识别的 pack/条目标识。
-- 不把角色编号、特定 build 写进索引。
+**阶段 2：中文合集索引（已完成骨架）**
+- `buildContentIndex` 延迟读取 `zzzzz_3r_chn` 的 pack，缓存文档级条目。
+- `extractAliases` 生成完整名、ASCII 名和中文名别名，可匹配「飞跑Run」这类混排名称。
+- `findContent` 先做精确别名匹配，再做包含匹配；`searchContent` 提供查询。
+- 索引不写世界、不安装内容；pack 缺失时返回空结果。
 
 **阶段 3：通用动作**
-- 全防御（已有）、防御式战斗、冲锋、擒抱、借机攻击提醒、专注检定的说明与可选效果。
+- 全防御（已有，已改用 `timedBuffData` + `replaceTimedBuff`）。
+- 防御式战斗、冲锋、擒抱、借机攻击提醒、专注检定等待接入；涉及原生攻击窗口的动作必须确认 D35E 是否已自动处理加值，避免重复施加。
 - 每个动作在匹配不到内容或无法自动施加时回到 HUD 声明路径。
 
 **阶段 4：条件与状态收益**

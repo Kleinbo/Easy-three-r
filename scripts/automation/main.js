@@ -1,6 +1,15 @@
 import { MODULE_ID } from "../constants.js";
 import { isD35E, CN_PACKS, packCollection } from "./sources.js";
 import { applyCommonAction } from "./common-actions.js";
+import { BONUS_TYPES, normalizeBonusType, stackBonusRows } from "./bonus-types.js";
+import {
+  timedBuffData, replaceTimedBuff, applyTimedBuff, removeTimedEffects,
+  effectDeadline, effectIsActive, effectKey
+} from "./effects.js";
+import { satisfiesRequirement } from "./predicates.js";
+import {
+  buildContentIndex, findContent, searchContent, clearContentIndex, extractAliases
+} from "./content-index.js";
 
 /**
  * Entry point for the 3R rule automation skeleton.
@@ -18,7 +27,27 @@ export const automationApi = {
   commonAction: applyCommonAction,
   processTime,
   sources: CN_PACKS,
-  packCollection
+  packCollection,
+  bonusTypes: BONUS_TYPES,
+  normalizeBonusType,
+  stackBonusRows,
+  requirement: satisfiesRequirement,
+  effects: {
+    key: effectKey,
+    timedBuffData,
+    replaceTimedBuff,
+    applyTimedBuff,
+    removeTimedEffects,
+    deadline: effectDeadline,
+    isActive: effectIsActive
+  },
+  content: {
+    aliases: extractAliases,
+    build: buildContentIndex,
+    find: findContent,
+    search: searchContent,
+    clear: clearContentIndex
+  }
 };
 
 Hooks.once("ready", () => {

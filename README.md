@@ -26,6 +26,10 @@ scripts/
     main.js               规则自动化入口
     common-actions.js     通用动作（全防御）
     sources.js            中文合集 pack 定位
+    effects.js            临时效果与统一计时
+    bonus-types.js        加值类型与叠层工具
+    predicates.js         规则生效条件
+    content-index.js      中文合集名称索引
 templates/                HUD 与时间轴模板
 styles/                   HUD 与时间轴样式
 docs/
@@ -38,6 +42,7 @@ HUD、时间轴与自动化之间不再走第三方模块查找或兼容 API：`
 ## 验证状态
 
 - 已做：文件级合并、旧模块 ID 引用清理、Node 语法检查。
+- 已做：效果/计时基础层、加值叠层工具、条件判定、中文合集索引骨架。
 - 未做：Foundry 内实际运行、D35E 数据交互、战斗回合/时间推进实测。
 - 已知保留的兼容字符串：HUD 根元素 `id="three-r-combat-hud"`（CSS 选择器依赖）、时间轴 App id/class `d35e-world-timeline`、日历导入格式 `d35e-world-timeline-calendar`。这些是界面/数据格式标识，不是旧模块依赖。
 
