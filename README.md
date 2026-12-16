@@ -2,12 +2,26 @@
 
 面向 **D35E 系统 + 中文 3R 合集（`zzzzz_3r_chn`）** 的单模块整合版：把战斗 HUD、世界时间轴和 3R 规则自动化放进同一个 Foundry VTT 模块，共用 `easy-three-r` 模块 ID、模板、样式、计时与 API。
 
-> 当前版本：`0.1.0`，**基础自动化阶段**。HUD 与时间轴已合并；规则自动化已落地全防御、防御式战斗、冲锋的 AC 后续效果、D35E 原生状态入口，以及 GM 可配置的临时私设效果预设。代码已做静态检查，未在运行中的 Foundry 世界做实测。
+> 当前版本：`0.1.0-test.1`（测试版），**基础自动化阶段**。HUD 与时间轴已合并；规则自动化已落地全防御、防御式战斗、冲锋的 AC 后续效果、D35E 原生状态入口，以及 GM 可配置的临时私设效果预设。代码已做静态检查，未在运行中的 Foundry 世界做实测。
 
 ## 安装
 
+### 通过清单地址安装（推荐）
+
+在 Foundry VTT 的「安装模块 → 通过清单地址安装」中填写：
+
+```text
+https://raw.githubusercontent.com/Kleinbo/Easy-three-r/main/module.json
+```
+
+不要填写 `https://github.com/Kleinbo/Easy-three-r/blob/main/module.json`；那是 GitHub 的文件网页，不是可解析的 JSON 清单地址。
+
+测试版压缩包：<https://github.com/Kleinbo/Easy-three-r/releases/download/v0.1.0-test.1/easy-three-r-v0.1.0-test.1.zip>
+
+### 手动安装
+
 1. 停用并删除旧模块：`three-r-combat-hud`、`d35e-world-timeline`、`samson-3r-automation`，避免重复 HUD、重复计时和旧私人规则触发。
-2. 将本仓库目录放到 Foundry 的 `modules/easy-three-r`（或通过 manifest URL 安装）。
+2. 将本仓库目录放到 Foundry 的 `modules/easy-three-r`，确保 `module.json` 直接位于该目录下（不要在中间多套一层解压目录）。
 3. 世界启用 `Easy 3R`，重载世界。
 4. 旧角色身上以旧模块 ID 写入的 flag（如 `samson-3r-automation` 的 `nextSwiftSpent`）不会自动迁移，首次使用前请清理或重新记录。
 
