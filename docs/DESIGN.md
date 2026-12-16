@@ -13,12 +13,13 @@
 - `scripts/hud-main.js` / `hud.js` / `model.js` 等：战斗操作栏、角色资源展示、动作记录、移动与战斗提醒。
 - `scripts/timeline-main.js` / `rest.js` / `surface.js` 等：世界时间、日历天气、buff/effect 计时与到期、休息恢复联动。
 - `scripts/automation/main.js`：规则自动化入口。
-  - `common-actions.js`：通用动作（当前：全防御）。
+  - `common-actions.js`：通用动作（全防御、防御式战斗、冲锋 AC 后续效果）。
   - `sources.js`：`zzzzz_3r_chn` pack 名到 Foundry collection 的映射。
   - `effects.js`：`timedBuffData` / `replaceTimedBuff` / 统一计时读取。
   - `bonus-types.js`：3R 加值类型、别名归一化与 `stackBonusRows` 叠层工具。
   - `predicates.js`：规则生效条件判定（状态、技能、效果、组合条件）。
   - `content-index.js`：中文合集名称索引（中英混排别名、搜索）。
+  - `conditions.js`：D35E 原生状态读取/设置，标记系统已自动处理的状态。
 
 ## 已完成的直接整合点
 
@@ -45,7 +46,8 @@ automation/
   effects.js         临时 buff 构造/替换、统一计时与到期读取
   bonus-types.js     加值类型表、别名归一化、同名取高/叠层工具
   predicates.js      规则生效条件判定
-  common-actions.js  动作级处理器（当前：全防御）
+  conditions.js      D35E 原生状态入口与系统已处理清单
+  common-actions.js  动作级处理器（全防御、防御式战斗、冲锋）
   main.js            注册与 API 导出
 ```
 
@@ -63,17 +65,23 @@ automation/
 - `findContent` 先做精确别名匹配，再做包含匹配；`searchContent` 提供查询。
 - 索引不写世界、不安装内容；pack 缺失时返回空结果。
 
-**阶段 3：通用动作**
-- 全防御（已有，已改用 `timedBuffData` + `replaceTimedBuff`）。
-- 防御式战斗、冲锋、擒抱、借机攻击提醒、专注检定等待接入；涉及原生攻击窗口的动作必须确认 D35E 是否已自动处理加值，避免重复施加。
-- 每个动作在匹配不到内容或无法自动施加时回到 HUD 声明路径。
+**阶段 3：通用动作（已接入核心动作）**
+- 全防御：AC +4/+6 闪避加值，自动施加。
+- 防御式战斗：D35E 原生攻击窗口已处理攻击检定 -4；原生攻击成功后由自动化施加 AC +2/+3 闪避加值，持续至下一轮。
+- 冲锋：D35E 原生攻击窗口已处理攻击检定 +2；原生攻击成功后由自动化施加 AC -2 减值，持续至下一轮。
+- HUD 的 `useNative` 读取原生窗口中防御式战斗/冲锋复选框的实际勾选状态，只有攻击真正结算后才施加 AC 效果；取消则不施加。施加失败只警告，不回滚已完成的攻击。
+- 擒抱、借机攻击提醒、专注检定等继续走 HUD 声明或手动提醒；涉及原生窗口的动作以 D35E 实际处理为准，避免重复施加。
+- 每个动作在无法自动施加时回到 HUD 声明路径。
 
-**阶段 4：条件与状态收益**
-- 潜行、夹击、倒地、被擒抱、目盲/耳聋等基础状态的条件加值。
-- 所有规则提供“仅提醒/自动施加”分档，避免过度自动化。
+**阶段 4：条件与状态收益（已建入口，部分完成）**
+- D35E 3.1.0 已在角色准备/攻击窗口中自动处理以下状态：目盲、炫目、耳聋、纠缠、被擒抱、无助、麻痹、被压制、恐惧、恶心、震慑、疲乏、力竭、颤栗、俯卧。自动化不重复施加这些惩罚。
+- `conditions.set(actor, key, active)` 只设置 D35E 原生 `system.attributes.conditions.*` 标记；HUD 的卧倒/起身已改走该入口。
+- 夹击、潜行、专注等尚未由系统全自动处理的项目仍由 HUD 提示或 DM 裁定；后续再按需增加规则处理器。
+- 规则保持“仅提醒/自动施加”的边界，避免过度自动化。
 
 ## 尚未验证
 
 - Foundry 13/14 与 D35E 3.1+ 的实际加载、模板渲染、样式表现。
 - 全防御 buff 在 D35E 中的 `changes` 格式与到期删除行为。
+- 防御式战斗/冲锋 buff 是否与 D35E 原生攻击窗口的勾选时机、回合推进和到期队列一致。
 - 时间轴旧数据（`d35e-world-timeline` flag）迁移策略：当前未迁移，只统一新写入数据。

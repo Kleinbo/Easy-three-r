@@ -1,6 +1,6 @@
 import { MODULE_ID } from "../constants.js";
 import { isD35E, CN_PACKS, packCollection } from "./sources.js";
-import { applyCommonAction } from "./common-actions.js";
+import { applyCommonAction, isAutomatedCommonAction, AUTOMATED_COMMON_ACTIONS } from "./common-actions.js";
 import { BONUS_TYPES, normalizeBonusType, stackBonusRows } from "./bonus-types.js";
 import {
   timedBuffData, replaceTimedBuff, applyTimedBuff, removeTimedEffects,
@@ -10,6 +10,7 @@ import { satisfiesRequirement } from "./predicates.js";
 import {
   buildContentIndex, findContent, searchContent, clearContentIndex, extractAliases
 } from "./content-index.js";
+import { CONDITION_KEYS, getCondition, setCondition, isSystemHandledCondition } from "./conditions.js";
 
 /**
  * Entry point for the 3R rule automation skeleton.
@@ -25,6 +26,8 @@ export async function processTime() {
 
 export const automationApi = {
   commonAction: applyCommonAction,
+  isAutomatedCommonAction,
+  automatedCommonActions: AUTOMATED_COMMON_ACTIONS,
   processTime,
   sources: CN_PACKS,
   packCollection,
@@ -32,6 +35,12 @@ export const automationApi = {
   normalizeBonusType,
   stackBonusRows,
   requirement: satisfiesRequirement,
+  conditions: {
+    keys: CONDITION_KEYS,
+    get: getCondition,
+    set: setCondition,
+    isSystemHandled: isSystemHandledCondition
+  },
   effects: {
     key: effectKey,
     timedBuffData,

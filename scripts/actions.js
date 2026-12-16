@@ -1,5 +1,6 @@
 import { MODULE_ID, ACTIONS } from "./state.js";
 import { owned, displayName } from "./model.js";
+import { applyCommonAction } from "./automation/main.js";
 
 const escape = value => String(value).replace(/[&<>"']/g, character =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
@@ -64,6 +65,7 @@ export async function useNative(actor, token, itemId, event, reminderContext, co
   let multipleAttacks = false;
   let fullSelection = null;
   let charging = false;
+  let defensiveFighting = false;
   const dialogListeners = new AbortController();
   const dialogHookId = Hooks.on("renderDialog", (app, html) => {
     const root = html?.nodeType === 1 ? html : html?.[0];
@@ -74,12 +76,19 @@ export async function useNative(actor, token, itemId, event, reminderContext, co
     const preset = common === "charge" ? "charge" : common === "defensive" ? "defensive" : null;
     if (preset) { const box = root.querySelector(`[name='${preset}']`); if (box) box.checked = true; }
     charging = Boolean(root.querySelector("[name='charge']")?.checked);
-    root.addEventListener("change", event => { if (event.target.name === "charge") charging = event.target.checked; }, { signal: dialogListeners.signal });
+    defensiveFighting = Boolean(root.querySelector("[name='defensive']")?.checked);
+    root.addEventListener("change", event => {
+      if (event.target.name === "charge") charging = event.target.checked;
+      if (event.target.name === "defensive") defensiveFighting = event.target.checked;
+    }, { signal: dialogListeners.signal });
     // Read the actual native choice; multiple projectiles alone do not imply a full-round action.
     fullSelection = app.data?.default === "multi";
     root.addEventListener("click", event => {
       const button = event.target.closest("button[data-button]");
-      if (button) charging = Boolean(root.querySelector("[name='charge']")?.checked);
+      if (button) {
+        charging = Boolean(root.querySelector("[name='charge']")?.checked);
+        defensiveFighting = Boolean(root.querySelector("[name='defensive']")?.checked);
+      }
       if (button?.dataset.button === "multi") fullSelection = true;
       else if (button?.dataset.button === "normal") fullSelection = false;
     }, { capture: true, signal: dialogListeners.signal });
@@ -113,6 +122,17 @@ export async function useNative(actor, token, itemId, event, reminderContext, co
   const performed = actualCard || rolled?.rolled === true || result === true || result?.documentName === "ChatMessage" || resourceUsed;
   if (!performed) return { state: result?.wasRolled === false || result?.roll === false ? "cancelled" : "unknown" };
 
+  const effectsApplied = [];
+  if (charging || defensiveFighting) {
+    try {
+      if (charging && await applyCommonAction(actor, "charge")) effectsApplied.push("charge");
+      if (defensiveFighting && await applyCommonAction(actor, "defensive")) effectsApplied.push("defensive");
+    } catch (error) {
+      console.warn(`${MODULE_ID}: 攻击已结算，但自动施加 AC 效果失败`, error);
+      ui.notifications.warn("本次攻击已结算，但防御式战斗/冲锋的 AC 效果未自动施加，请手动核对。");
+    }
+  }
+
   let kind = item.type === "full-attack" || fullSelection === true ? "full" : item.system.activation?.type;
   if (charging) kind = "full";
   if (common === "aao") kind = "aao";
@@ -120,7 +140,7 @@ export async function useNative(actor, token, itemId, event, reminderContext, co
   if (kind === "attack") kind = reminderContext.offTurn ? "aao" : "standard";
   if (kind === "round") kind = "full";
   if (!["standard", "move", "swift", "immediate", "full", "free", "aao"].includes(kind)) kind = null;
-  return { state: "performed", kind, label: displayName(item),hasChat };
+  return { state: "performed", kind, label: displayName(item), hasChat, effectsApplied };
 }
 
 export function reportError(error) {

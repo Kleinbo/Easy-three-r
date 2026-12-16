@@ -5,7 +5,7 @@ import { COMMON_ACTIONS } from "./common-actions.js";
 import { movementState, startStep, resetMovement } from "./movement.js";
 import { THEMES, LAYOUTS, appearanceContext, applyAppearance } from "./appearance.js";
 import { HudFrame } from "./frame.js";
-import { applyCommonAction } from "./automation/main.js";
+import { applyCommonAction, setCondition } from "./automation/main.js";
 
 const App = foundry.applications.api.HandlebarsApplicationMixin(foundry.applications.api.ApplicationV2);
 
@@ -337,8 +337,8 @@ export class ThreeRCombatHud extends App {
       if (!defenseApplied) {
         const confirmed = await foundry.applications.api.DialogV2.confirm({ window: { title: entry.name }, content: `<p>${entry.text}</p>${entry.id==="defense"?"<p>将发送全防御动作声明，AC增益请在原生角色卡中处理。</p>":""}<p>确认执行并记录本次动作？场景交互、触发条件与特殊裁定由玩家和DM完成。</p>` });
         if (!confirmed || this.selection().choice?.key!==choice.key || !owned(actor)) return;
-        if (entry.id === "prone") await actor.update({ "system.attributes.conditions.prone": true });
-        if (entry.id === "stand") await actor.update({ "system.attributes.conditions.prone": false });
+        if (entry.id === "prone") await setCondition(actor, "prone", true);
+        if (entry.id === "stand") await setCondition(actor, "prone", false);
       }
       if (entry.id === "double-move") {
         this.store.record(context, "standard", entry.name, false);

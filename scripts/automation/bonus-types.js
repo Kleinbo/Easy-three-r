@@ -2,22 +2,19 @@
 // Values are kept as strings because D35E change rows may contain formulas.
 export const BONUS_TYPES = Object.freeze({
   untyped: "无名",
+  enh: "增强",
   dodge: "闪避",
   deflection: "偏斜",
-  naturalArmor: "天生防御",
-  armor: "盔甲",
-  shield: "盾牌",
   insight: "洞察",
   luck: "幸运",
   morale: "士气",
   competence: "表现",
   circumstance: "环境",
   size: "体型",
-  resistance: "抗力",
+  resist: "抗力",
   sacred: "神圣",
   profane: "亵渎",
   inherent: "内在",
-  enhancement: "增强",
   alchemical: "炼金",
   trait: "背景",
   racial: "种族",
@@ -28,14 +25,10 @@ export const BONUS_TYPES = Object.freeze({
 });
 
 const ALIASES = Object.freeze({
-  enhance: "enhancement",
-  enhancement: "enhancement",
-  resist: "resistance",
-  resistance: "resistance",
-  "natural armor": "naturalArmor",
-  natural: "naturalArmor",
-  naturalarmor: "naturalArmor",
-  "natural-armor": "naturalArmor",
+  enhance: "enh",
+  enhancement: "enh",
+  resist: "resist",
+  resistance: "resist",
   env: "circumstance",
   environment: "circumstance",
   circumstance: "circumstance",
@@ -43,7 +36,6 @@ const ALIASES = Object.freeze({
   dodgeac: "dodge",
   sizeModifier: "size",
   "size modifier": "size",
-  armour: "armor",
   penal: "penalty"
 });
 
