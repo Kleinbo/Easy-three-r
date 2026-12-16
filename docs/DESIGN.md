@@ -50,6 +50,9 @@ automation/
   common-actions.js  动作级处理器（全防御、防御式战斗、冲锋）
   presets.js         GM 临时私设效果预设
   weapon-finesse.js  3R 武器娴熟攻击检定接入
+  sneak-attack.js    3R 夹击判定、偷袭伤害与攻击窗口自动勾选、移动威胁判定
+  movement-opportunities.js  离开威胁格时的 GM 移动借机提醒
+  spells.js          常见 3.5 增益法术自动施加临时 buff
   main.js            注册与 API 导出
 ```
 
@@ -78,7 +81,8 @@ automation/
 **阶段 4：条件与状态收益（已建入口）**
 - D35E 3.1.0 已在角色准备/攻击窗口中自动处理以下状态：目盲、炫目、耳聋、纠缠、被擒抱、无助、麻痹、被压制、恐惧、恶心、震慑、疲乏、力竭、颤栗、俯卧。自动化不重复施加这些惩罚。
 - `conditions.set(actor, key, active)` 只设置 D35E 原生 `system.attributes.conditions.*` 标记；HUD 的卧倒/起身已改走该入口。
-- D35E 自身提供夹击/威胁检测（世界设置 `automate-flanking-threat`，默认关闭；开启后原生攻击窗口会自动勾选夹击）和角色卡上的专注检定；自动化只保留 HUD 提醒，不重复实现。
+- 夹击与偷袭由 `sneak-attack.js` 在 D35E `ChatAttack.addAttack` / `D35E.ChatAttack.preAddDamage` 入口处理：自动判定夹击并在攻击窗口勾选，命中结算时追加精准伤害；夹击加值与偷袭伤害不会写回角色卡。
+- 离开敌人威胁格时由 `movement-opportunities.js` 给 GM 发送移动借机提醒；只提醒，不自动掷骰或扣借机次数。角色卡上的专注检定仍走 D35E 原生。
 - 潜行/移动减值等仍需 DM 按实际场景裁定的项目继续走 HUD 提示，避免过度自动化。
 - 规则保持“仅提醒/自动施加”的边界，避免过度自动化。
 
@@ -95,8 +99,8 @@ await api.presets.save("homebrew-bless", {
   name: "私设：祝福",
   rounds: 10,
   changes: [
-    ["1", "attack", "all", "morale"],
-    ["1", "saves", "all", "morale"]
+    ["1", "attack", "attack", "morale"],
+    ["1", "savingThrows", "allSavingThrows", "morale"]
   ],
   description: "临时私设：攻击与豁免 +1 士气。"
 });
@@ -105,6 +109,11 @@ await api.presets.apply(token.actor, "homebrew-bless");
 
 **阶段 6：通用专长自动化（进行中）**
 - **武器娴熟**：`weapon-finesse.js` 在 D35E `ItemRolls.rollAttack` 入口读取基础攻击加值、专长、武器是否可娴熟及敏捷是否高于力量；满足时仅把本次攻击属性改为敏捷，并按 3R 把盾牌防具检定减值加入攻击；不改伤害、不改角色卡持久数据。
+
+**阶段 7：偷袭／夹击、移动借机提醒与法术效果（已完成首版）**
+- **偷袭／夹击**：`sneak-attack.js` 按 3.5 规则在方格地图上判定夹击（对面威胁、免疫夹击类型、精通直觉闪避、30 尺远程限制等），并在 D35E 原生攻击窗口自动勾选夹击；攻击结算时夹击提供 +2 无名加值，符合条件则追加 `Xd6` 精准偷袭伤害（不乘重击、不穿透精准免疫）。首轮措手不及、失去敏捷防御、隐身、目盲等条件纳入判定，无法确定视野或地形时留给 GM。
+- **移动借机提醒**：`movement-opportunities.js` 监听 `moveToken`，仅在战斗进行中、棋子实际离开敌人威胁格时向 GM 发送提示；快步模式、传送与撤销不会误触发。提示不自动攻击、不扣借机次数。
+- **法术效果**：`spells.js` 在 `ItemUse.useSpell` 结算后按法术名/别名匹配 25 个常见 3.5 增益法术（提升抗力、祝福术、灾祸术、法师护甲、虔诚护盾、蛮牛之力等），自动创建带统一 `easy-three-r` 计时 key 的 D35E 临时 buff；目标法术读取选中 Token，多目标法术对选中角色逐个施加；条件性效果与临时生命值等仍由 GM 核对。
 
 ## 尚未验证
 

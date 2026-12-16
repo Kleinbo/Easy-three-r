@@ -16,6 +16,15 @@ import {
   listPresets, getPreset, savePreset, deletePreset, applyPreset
 } from "./presets.js";
 import { installWeaponFinesseRules } from "./weapon-finesse.js";
+import {
+  installSneakRules, prepareSneakAttack, sneakDamage, finishSneakAttack,
+  sneakRuleHelpers
+} from "./sneak-attack.js";
+import { installMovementOpportunities } from "./movement-opportunities.js";
+import {
+  installSpellAutomation, SPELL_EFFECTS, findSpellEffect, spellCasterLevel,
+  spellChanges, spellDuration, spellEffectSpec, applySpellEffect
+} from "./spells.js";
 
 /**
  * Entry point for the 3R rule automation skeleton.
@@ -71,6 +80,27 @@ export const automationApi = {
     find: findContent,
     search: searchContent,
     clear: clearContentIndex
+  },
+  sneak: {
+    evaluate: sneakRuleHelpers.evaluateSneak,
+    flank: sneakRuleHelpers.flank,
+    threatens: sneakRuleHelpers.threatens,
+    distance: sneakRuleHelpers.distance,
+    reach: sneakRuleHelpers.reach,
+    armed: sneakRuleHelpers.armed,
+    dice: sneakRuleHelpers.dice,
+    prepareAttack: prepareSneakAttack,
+    damage: sneakDamage,
+    finishAttack: finishSneakAttack
+  },
+  spells: {
+    list: SPELL_EFFECTS,
+    find: findSpellEffect,
+    casterLevel: spellCasterLevel,
+    changes: spellChanges,
+    duration: spellDuration,
+    spec: spellEffectSpec,
+    apply: applySpellEffect
   }
 };
 
@@ -89,6 +119,9 @@ Hooks.once("init", () => {
 Hooks.once("ready", () => {
   if (!isD35E()) return;
   installWeaponFinesseRules().catch(error => console.error(`${MODULE_ID}: weapon finesse install failed`, error));
+  installSneakRules().catch(error => console.error(`${MODULE_ID}: sneak attack install failed`, error));
+  installMovementOpportunities();
+  installSpellAutomation().catch(error => console.error(`${MODULE_ID}: spell automation install failed`, error));
   // Skeleton only: keep bootstrap observable without installing world data.
   console.info(`${MODULE_ID}: 3R automation skeleton ready.`);
 });

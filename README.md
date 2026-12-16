@@ -47,6 +47,9 @@ scripts/
     conditions.js         D35E 原生状态读取/设置与系统已处理清单
     presets.js            GM 临时私设效果预设（世界设置 + 宏/API 施加）
     weapon-finesse.js     3R 武器娴熟：敏捷替换力量攻击、盾牌检定减值
+    sneak-attack.js       3R 夹击/偷袭：攻击窗口自动勾选夹击、命中追加精准伤害
+    movement-opportunities.js  离开威胁格时的 GM 移动借机提醒
+    spells.js             25 个常见 3.5 增益法术自动施加临时 buff
 templates/                HUD 与时间轴模板
 styles/                   HUD 与时间轴样式
 docs/
@@ -63,6 +66,9 @@ HUD、时间轴与自动化之间不再走第三方模块查找或兼容 API：`
 - 已做：防御式战斗/冲锋在原生攻击完成后自动施加 AC 效果；全防御保持自动；卧倒/起身改走统一状态 API。
 - 已做：GM 临时私设效果预设；可按 ID 保存、列出、删除并施加带计时的 D35E buff；HUD「状态」页可直接点击施加，示例宏见 [docs/DESIGN.md](docs/DESIGN.md)。
 - 已做：3R 武器娴熟自动用敏捷替换力量攻击，仅影响攻击检定，保留盾牌检定减值；不改变伤害。
+- 已做：3R 偷袭/夹击判定与攻击窗口自动勾选，夹击 +2 无名加值和符合条件时的 `Xd6` 精准伤害自动加入 D35E 攻击结算。
+- 已做：移动离开敌人威胁格时向 GM 发送借机攻击提醒；只提醒，不自动掷骰或扣借机次数。
+- 已做：25 个常见 3.5 增益法术在 D35E 施法结算后自动施加带统一计时的临时 buff（目标取自选中 Token）。
 - 未做：Foundry 内实际运行、D35E 数据交互、战斗回合/时间推进实测。
 - 已知保留的兼容字符串：HUD 根元素 `id="three-r-combat-hud"`（CSS 选择器依赖）、时间轴 App id/class `d35e-world-timeline`、日历导入格式 `d35e-world-timeline-calendar`。这些是界面/数据格式标识，不是旧模块依赖。
 
