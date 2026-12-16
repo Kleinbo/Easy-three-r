@@ -1,8 +1,8 @@
 # Easy 3R
 
-面向 **D35E 系统 + 中文 3R 合集（`zzzzz_3r_chn`）** 的单模块整合版：把战斗 HUD、世界时间轴和 3R 规则自动化放进同一个 Foundry VTT 模块，共用 `easy-three-r` 模块 ID、模板、样式、计时与 API。
+面向 **D35E 系统 + 中文 3R 合集（`zzzzz_3r_chn`）** 的 Foundry VTT 单模块整合版：把战斗 HUD、世界时间轴和 3R 规则自动化放进同一个模块，统一使用 `easy-three-r` 模块 ID、模板、样式、计时与 API。
 
-> 当前版本：`0.1.0-test.1`（测试版），**基础自动化阶段**。HUD 与时间轴已合并；规则自动化已落地全防御、防御式战斗、冲锋的 AC 后续效果、D35E 原生状态入口，以及 GM 可配置的临时私设效果预设。代码已做静态检查，未在运行中的 Foundry 世界做实测。
+当前版本：`0.1.0-test.2`（测试版）。
 
 ## 安装
 
@@ -14,16 +14,94 @@
 https://raw.githubusercontent.com/Kleinbo/Easy-three-r/main/module.json
 ```
 
-不要填写 `https://github.com/Kleinbo/Easy-three-r/blob/main/module.json`；那是 GitHub 的文件网页，不是可解析的 JSON 清单地址。
-
-测试版压缩包：<https://github.com/Kleinbo/Easy-three-r/releases/download/v0.1.0-test.1/easy-three-r-v0.1.0-test.1.zip>
-
 ### 手动安装
 
-1. 停用并删除旧模块：`three-r-combat-hud`、`d35e-world-timeline`、`samson-3r-automation`，避免重复 HUD、重复计时和旧私人规则触发。
-2. 将本仓库目录放到 Foundry 的 `modules/easy-three-r`，确保 `module.json` 直接位于该目录下（不要在中间多套一层解压目录）。
-3. 世界启用 `Easy 3R`，重载世界。
-4. 旧角色身上以旧模块 ID 写入的 flag（如 `samson-3r-automation` 的 `nextSwiftSpent`）不会自动迁移，首次使用前请清理或重新记录。
+1. 将本仓库目录放到 Foundry 的 `modules/easy-three-r`，确保 `module.json` 直接位于该目录下。
+2. 世界启用 `Easy 3R`，重载世界。
+3. 如曾使用旧模块 `three-r-combat-hud`、`d35e-world-timeline`、`samson-3r-automation`，建议停用并删除，避免重复 HUD、重复计时和旧规则触发。
+
+测试版压缩包：<https://github.com/Kleinbo/Easy-three-r/releases/download/v0.1.0-test.2/easy-three-r-v0.1.0-test.2.zip>
+
+### 迁移说明
+
+旧角色身上以旧模块 ID 写入的 flag（如 `samson-3r-automation` 的 `nextSwiftSpent`）不会自动迁移，首次使用前请清理或重新记录。时间轴旧数据（`d35e-world-timeline` flag）当前也不自动迁移，新数据统一写入 `easy-three-r` flag。
+
+## 已实现
+
+### 战斗 HUD
+
+- 原 `three-r-combat-hud` 已并入统一模块：角色资源、快捷操作、动作记录、移动记录、状态页和 GM 临时私设入口。
+- 直接调用同一模块内的自动化 API，不再查找第三方模块或兼容层。
+- 卧倒、起身等状态操作改走统一的 D35E 原生状态入口。
+
+### 世界时间轴
+
+- 原 `d35e-world-timeline` 已并入统一模块：世界时间、日历天气、场景天气、combat clock、休息恢复联动。
+- 带 `easy-three-r` 计时标记的 buff/effect 由统一到期队列处理；休息流程直接调用同一模块实例的时间推进与到期逻辑。
+- 日历导入格式保留 `d35e-world-timeline-calendar`。
+
+### 通用动作与状态
+
+- **全防御**：自动施加 AC +4 闪避加值；翻滚技能达到 5 级时提升为 +6。
+- **防御式战斗**：D35E 原生攻击窗口处理攻击检定 -4；攻击真正结算后，由自动化施加 AC +2/+3 闪避加值，持续至下一轮。
+- **冲锋**：D35E 原生攻击窗口处理攻击检定 +2；攻击结算后由自动化施加 AC -2 减值，持续至下一轮。
+- **状态入口**：`api.conditions` 读取和设置 D35E 原生 `system.attributes.conditions.*`。目盲、眩目、耳聋、纠缠、擒抱、无助、麻痹、被压制、恐惧、恶心、震慑、疲乏、力竭、颤栗、俯卧等惩罚由 D35E 原生处理，自动化不重复叠加。
+- 无法确定是否可自动施加时，HUD 仍保留动作声明路径。
+
+### 武器娴熟
+
+- 3R 武器娴熟在攻击检定时自动用敏捷替换力量，并按规则处理盾牌防具检定减值。
+- 只影响攻击检定，不改变伤害，也不写回角色卡持久数据。
+
+### 偷袭与夹击
+
+- 在方格地图上判定夹击：对面威胁、免疫夹击类型、精通直觉闪避、30 尺远程限制等。
+- 在 D35E 原生攻击窗口自动勾选夹击；结算时加入夹击 +2 无名加值。
+- 符合 3.5 偷袭条件时追加 `Xd6` 精准伤害，不乘重击，不穿透精准免疫。
+- 首轮措手不及、失去敏捷防御、隐身、目盲等条件纳入判定；视野、地形等无法确定的情况留给 GM 裁定。
+
+### 移动借机提醒
+
+- 战斗进行中，棋子实际离开敌人威胁格时向 GM 发送提醒。
+- 快步模式、传送和撤销操作不会误触发。
+- 只做提醒，不自动掷骰、不扣除借机次数。
+
+### 法术效果自动化
+
+- 在 D35E 施法结算后，按法术名、英文名、中文名和常用别名匹配 25 个常见 3.5 增益法术。
+- 自动创建带统一 `easy-three-r` 计时 key 的 D35E 临时 buff；重复施放会刷新同名效果。
+- 自身法术施加给施法者；目标法术读取当前选中的 Token，多目标法术对选中角色逐个施加。
+- 覆盖示例：提升抗力、祝福术、灾祸术、护盾术、法师护甲、防护邪恶、虔诚护盾、魔化武器、高等魔化武器、神恩、六项属性强化、变巨术、缩小术、加速术、英雄气概、脚底抹油、祈祷术、援助术、树皮术、飞行术。
+
+### GM 临时私设效果
+
+- `api.presets` 可按 ID 保存、列出、删除并施加带加值类型、描述和持续时间的临时效果。
+- 预设保存在世界设置 `temporaryPresets`，不绑定角色；施加时替换同名效果并沿用统一计时/到期队列。
+- HUD「状态」页会显示当前世界的临时私设卡片，点击即可施加给当前选中的角色。
+
+```js
+const api = game.modules.get("easy-three-r").api;
+await api.presets.save("homebrew-bless", {
+  name: "私设：祝福",
+  rounds: 10,
+  changes: [
+    ["1", "attack", "attack", "morale"],
+    ["1", "savingThrows", "allSavingThrows", "morale"]
+  ],
+  description: "临时私设：攻击与豁免 +1 士气。"
+});
+await api.presets.apply(token.actor, "homebrew-bless");
+```
+
+## 尚未实现与已知限制
+
+- **尚未在运行中的 Foundry 世界实测**：已做 Node 语法检查和部分数据构造/判定烟雾测试；实际加载、模板渲染、样式、D35E 数据交互、战斗回合推进和到期删除仍需在 Foundry 内验证。
+- **法术自动化只覆盖数值型增益法术**：直接伤害、豁免法术、召唤、变形、控制、反制、法术抗力、专注维持、施法失败与奥术失败等不在自动处理范围。祝福/祈祷等目标上限、条件性效果、临时生命值、飞行机动性等由 GM 核对。
+- **移动借机只提醒**：不自动掷借机攻击、不自动扣借机次数；撤退起始格、滚翻、专长和特殊能力由 GM 裁定。
+- **偷袭与夹击依赖地图状态**：无法从 Token 视野、墙体或地形确定的情况会交由 GM；非方格地图不自动判定夹击。
+- **擒抱、专注、潜行/移动减值等**：仍走 HUD 声明或手动提醒，没有完整自动结算。
+- **中文合集依赖**：模块不内置 `zzzzz_3r_chn` 内容包；内容索引在 pack 缺失时返回空结果。
+- **旧模块数据不自动迁移**：旧 flag、旧世界设置和旧时间轴数据需要手动清理或重新记录。
 
 ## 模块结构
 
@@ -32,12 +110,12 @@ module.json
 scripts/
   main.js                 统一入口，挂载 game.modules.get("easy-three-r").api
   constants.js            MODULE_ID / VERSION / ROUND_SECONDS
-  hud-main.js             HUD 初始化（原 three-r-combat-hud）
+  hud-main.js             HUD 初始化
   hud.js, model.js, ...   HUD 界面与操作
-  timeline-main.js        时间轴（原 d35e-world-timeline）
+  timeline-main.js        时间轴初始化
   rest.js, surface.js ... 时间轴附属功能
   automation/
-    main.js               规则自动化入口
+    main.js               规则自动化入口与 API 聚合
     common-actions.js     通用动作（全防御、防御式战斗、冲锋 AC 效果）
     sources.js            中文合集 pack 定位
     effects.js            临时效果与统一计时
@@ -45,11 +123,11 @@ scripts/
     predicates.js         规则生效条件
     content-index.js      中文合集名称索引
     conditions.js         D35E 原生状态读取/设置与系统已处理清单
-    presets.js            GM 临时私设效果预设（世界设置 + 宏/API 施加）
-    weapon-finesse.js     3R 武器娴熟：敏捷替换力量攻击、盾牌检定减值
-    sneak-attack.js       3R 夹击/偷袭：攻击窗口自动勾选夹击、命中追加精准伤害
+    presets.js            GM 临时私设效果预设
+    weapon-finesse.js     3R 武器娴熟攻击检定接入
+    sneak-attack.js       3R 夹击、偷袭伤害与移动威胁判定
     movement-opportunities.js  离开威胁格时的 GM 移动借机提醒
-    spells.js             25 个常见 3.5 增益法术自动施加临时 buff
+    spells.js             常见 3.5 增益法术自动施加临时 buff
 templates/                HUD 与时间轴模板
 styles/                   HUD 与时间轴样式
 docs/
@@ -57,20 +135,21 @@ docs/
   DESIGN.md               合并架构与规则自动化路线图
 ```
 
-HUD、时间轴与自动化之间不再走第三方模块查找或兼容 API：`hud.js` 直接导入自动化的 `applyCommonAction`，`rest.js` 直接调用同一模块实例的 `api.processTime`，所有计时/状态读取统一使用 `easy-three-r` flag。
+HUD、时间轴与自动化彼此直接导入或调用同一个模块 `api`，所有计时、状态和预设读取统一使用 `easy-three-r` 模块 ID。
 
-## 验证状态
+## 已知保留的标识
 
-- 已做：文件级合并、旧模块 ID 引用清理、Node 语法检查。
-- 已做：效果/计时基础层、加值叠层工具、条件判定、中文合集索引骨架。
-- 已做：防御式战斗/冲锋在原生攻击完成后自动施加 AC 效果；全防御保持自动；卧倒/起身改走统一状态 API。
-- 已做：GM 临时私设效果预设；可按 ID 保存、列出、删除并施加带计时的 D35E buff；HUD「状态」页可直接点击施加，示例宏见 [docs/DESIGN.md](docs/DESIGN.md)。
-- 已做：3R 武器娴熟自动用敏捷替换力量攻击，仅影响攻击检定，保留盾牌检定减值；不改变伤害。
-- 已做：3R 偷袭/夹击判定与攻击窗口自动勾选，夹击 +2 无名加值和符合条件时的 `Xd6` 精准伤害自动加入 D35E 攻击结算。
-- 已做：移动离开敌人威胁格时向 GM 发送借机攻击提醒；只提醒，不自动掷骰或扣借机次数。
-- 已做：25 个常见 3.5 增益法术在 D35E 施法结算后自动施加带统一计时的临时 buff（目标取自选中 Token）。
-- 未做：Foundry 内实际运行、D35E 数据交互、战斗回合/时间推进实测。
-- 已知保留的兼容字符串：HUD 根元素 `id="three-r-combat-hud"`（CSS 选择器依赖）、时间轴 App id/class `d35e-world-timeline`、日历导入格式 `d35e-world-timeline-calendar`。这些是界面/数据格式标识，不是旧模块依赖。
+- HUD 根元素 `id="three-r-combat-hud"`：CSS 选择器依赖。
+- 时间轴 App id/class `d35e-world-timeline`：界面标识。
+- 日历导入格式 `d35e-world-timeline-calendar`：数据格式标识。
+
+这些是界面或数据格式字符串，不代表运行时依赖旧模块。
+
+## 开发与验证
+
+- 已做：文件级合并、旧模块 ID 引用清理、30 个脚本的 Node 语法检查。
+- 已做：法术名称匹配、buff 数据构造/替换、偷袭与夹击判定的烟雾测试。
+- 尚未做：Foundry 13/14 与 D35E 3.1+ 的实际运行测试。
 
 ## 许可
 
