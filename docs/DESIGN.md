@@ -49,6 +49,7 @@ automation/
   conditions.js      D35E 原生状态入口与系统已处理清单
   common-actions.js  动作级处理器（全防御、防御式战斗、冲锋）
   presets.js         GM 临时私设效果预设
+  weapon-finesse.js  3R 武器娴熟攻击检定接入
   main.js            注册与 API 导出
 ```
 
@@ -101,6 +102,9 @@ await api.presets.save("homebrew-bless", {
 });
 await api.presets.apply(token.actor, "homebrew-bless");
 ```
+
+**阶段 6：通用专长自动化（进行中）**
+- **武器娴熟**：`weapon-finesse.js` 在 D35E `ItemRolls.rollAttack` 入口读取基础攻击加值、专长、武器是否可娴熟及敏捷是否高于力量；满足时仅把本次攻击属性改为敏捷，并按 3R 把盾牌防具检定减值加入攻击；不改伤害、不改角色卡持久数据。
 
 ## 尚未验证
 

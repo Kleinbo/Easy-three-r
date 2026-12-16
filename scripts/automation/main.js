@@ -15,6 +15,7 @@ import {
   PRESETS_SETTING, normalizePreset, normalizePresetId,
   listPresets, getPreset, savePreset, deletePreset, applyPreset
 } from "./presets.js";
+import { installWeaponFinesseRules } from "./weapon-finesse.js";
 
 /**
  * Entry point for the 3R rule automation skeleton.
@@ -87,6 +88,7 @@ Hooks.once("init", () => {
 
 Hooks.once("ready", () => {
   if (!isD35E()) return;
+  installWeaponFinesseRules().catch(error => console.error(`${MODULE_ID}: weapon finesse install failed`, error));
   // Skeleton only: keep bootstrap observable without installing world data.
   console.info(`${MODULE_ID}: 3R automation skeleton ready.`);
 });
