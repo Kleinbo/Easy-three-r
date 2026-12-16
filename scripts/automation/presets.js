@@ -54,7 +54,12 @@ export function normalizePreset(id, preset = {}) {
 }
 
 function readAll() {
-  const raw = game.settings.get(MODULE_ID, PRESETS_SETTING);
+  let raw;
+  try {
+    raw = game.settings.get(MODULE_ID, PRESETS_SETTING);
+  } catch {
+    return {};
+  }
   return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
 }
 

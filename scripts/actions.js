@@ -1,6 +1,6 @@
 import { MODULE_ID, ACTIONS } from "./state.js";
 import { owned, displayName } from "./model.js";
-import { applyCommonAction } from "./automation/main.js";
+import { applyCommonAction } from "./automation/common-actions.js";
 
 const escape = value => String(value).replace(/[&<>"']/g, character =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);

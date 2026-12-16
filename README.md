@@ -46,7 +46,7 @@ HUD、时间轴与自动化之间不再走第三方模块查找或兼容 API：`
 - 已做：文件级合并、旧模块 ID 引用清理、Node 语法检查。
 - 已做：效果/计时基础层、加值叠层工具、条件判定、中文合集索引骨架。
 - 已做：防御式战斗/冲锋在原生攻击完成后自动施加 AC 效果；全防御保持自动；卧倒/起身改走统一状态 API。
-- 已做：GM 临时私设效果预设；可按 ID 保存、列出、删除并施加带计时的 D35E buff，示例宏见 [docs/DESIGN.md](docs/DESIGN.md)。
+- 已做：GM 临时私设效果预设；可按 ID 保存、列出、删除并施加带计时的 D35E buff；HUD「状态」页可直接点击施加，示例宏见 [docs/DESIGN.md](docs/DESIGN.md)。
 - 未做：Foundry 内实际运行、D35E 数据交互、战斗回合/时间推进实测。
 - 已知保留的兼容字符串：HUD 根元素 `id="three-r-combat-hud"`（CSS 选择器依赖）、时间轴 App id/class `d35e-world-timeline`、日历导入格式 `d35e-world-timeline-calendar`。这些是界面/数据格式标识，不是旧模块依赖。
 

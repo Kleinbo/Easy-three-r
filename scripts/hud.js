@@ -5,7 +5,9 @@ import { COMMON_ACTIONS } from "./common-actions.js";
 import { movementState, startStep, resetMovement } from "./movement.js";
 import { THEMES, LAYOUTS, appearanceContext, applyAppearance } from "./appearance.js";
 import { HudFrame } from "./frame.js";
-import { applyCommonAction, setCondition } from "./automation/main.js";
+import { applyCommonAction } from "./automation/common-actions.js";
+import { setCondition } from "./automation/conditions.js";
+import { listPresets, applyPreset } from "./automation/presets.js";
 
 const App = foundry.applications.api.HandlebarsApplicationMixin(foundry.applications.api.ApplicationV2);
 
@@ -129,6 +131,20 @@ export class ThreeRCombatHud extends App {
       .sort((a,b)=>(ACTION_ORDER.indexOf(a.kind)<0?99:ACTION_ORDER.indexOf(a.kind))-(ACTION_ORDER.indexOf(b.kind)<0?99:ACTION_ORDER.indexOf(b.kind)))
       .map(entry=>({...entry,isCommon:true,favorite:this.store.layout(actor).favorites.includes(`common:${entry.id}`),cost:{standard:"标准",move:"移动",full:"全回合",free:"自由",aao:"借机"}[entry.kind]??"无动作"}));
     const sections=[];
+    const presetCards = ["effects", "all"].includes(this.tab)
+      ? listPresets()
+        .filter(preset => !this.query || preset.name.toLocaleLowerCase().includes(this.query.toLocaleLowerCase()))
+        .map(preset => ({
+          id: preset.id,
+          name: preset.name,
+          img: preset.img,
+          description: preset.description || "",
+          duration: preset.seconds == null ? "永久" : `${Math.max(1, Math.round(preset.seconds / 6))}轮`,
+          isPreset: true,
+          favorite: false
+        }))
+      : [];
+    if (presetCards.length) sections.push({ name: "临时私设", showTitle: true, cards: presetCards });
     if(this.tab==="all")for(const [id,name] of TABS) {
       const entries=id==="actions"?commonCards:cards.filter(card=>card.group===id).map(({item,...entry})=>entry);
       if(entries.length)sections.push({name,showTitle:true,cards:entries});
@@ -375,6 +391,22 @@ export class ThreeRCombatHud extends App {
       if (data.kind === "ability") return actor.rollAbilityTest(data.key, { event });
       if (data.kind === "save") return actor.rollSavingThrow(data.key, undefined, undefined, { event });
       if (data.kind === "skill") return actor.rollSkill(data.key, { event });
+    }
+    if (action === "preset") {
+      const preset = listPresets().find(entry => entry.id === data.preset);
+      if (!preset) return;
+      if (!owned(actor)) throw new Error("你没有操纵这个角色的权限。");
+      try {
+        await applyPreset(actor, preset.id);
+        await postHudAction(actor, token, { label: `施加临时效果：${preset.name}`, context });
+        this.status = `已施加临时效果：${preset.name}`;
+      } catch (error) {
+        console.error(`${MODULE_ID}: 临时私设效果施加失败`, error);
+        ui.notifications.warn(`临时效果“${preset.name}”施加失败，请手动核对。`);
+        this.status = `临时效果施加失败：${preset.name}`;
+      }
+      this.refresh();
+      return;
     }
     if (action !== "use") return;
     if (this.busy) { ui.notifications.info("当前操作尚未结束，请先完成或关闭原生窗口。"); return; }

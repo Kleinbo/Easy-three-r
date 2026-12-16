@@ -85,6 +85,7 @@ automation/
 - `presets.save(id, preset)` 把一份带加值类型、描述和持续时间的临时效果写入世界设置 `temporaryPresets`；写入前校验 ID、加值类型与 changes 格式。
 - `presets.apply(actor, id)` 按 ID 把预设施加为 D35E buff，复用时替换同名效果，并沿用统一计时/到期队列。
 - `presets.list/get/remove` 管理预设；预设不绑定任何角色，不读取旧模块 flag。
+- HUD「状态」页会显示当前世界的临时私设列表，点击卡片即可把预设施加到当前选中的角色。
 - 示例宏（以 GM 身份执行）：
 
 ```js

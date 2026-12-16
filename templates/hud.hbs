@@ -84,7 +84,12 @@
             {{#each sections}}
             <section class="trh-card-section">{{#if showTitle}}<h3>{{name}}</h3>{{/if}}<div class="trh-card-grid">
             {{#each cards}}
-            {{#if isCommon}}<article class="trh-card trh-common-card {{#if favorite}}is-favorite{{/if}}">
+            {{#if isPreset}}<article class="trh-card trh-common-card">
+              <div class="trh-row-content">
+              <button type="button" class="trh-common-action" data-trh-action="preset" data-preset="{{id}}" title="{{description}}"><strong>{{name}}</strong><small>临时 · {{duration}}</small></button>
+              </div>
+            </article>
+            {{else}}{{#if isCommon}}<article class="trh-card trh-common-card {{#if favorite}}is-favorite{{/if}}">
               <div class="trh-row-content">
               <button type="button" class="trh-common-action" data-trh-action="common" data-common="{{id}}" title="{{text}}"><strong>{{name}}</strong><small>{{cost}}</small></button>
               <button type="button" class="trh-favorite" data-trh-action="favorite-common" data-common="{{id}}" title="收藏／取消收藏：{{name}}" aria-label="收藏／取消收藏：{{name}}" aria-pressed="{{favorite}}"><i class="fa-{{#if favorite}}solid{{else}}regular{{/if}} fa-star" aria-hidden="true"></i></button>
@@ -99,6 +104,7 @@
               <button type="button" class="trh-favorite" data-trh-action="favorite" data-item-id="{{id}}" title="收藏／取消收藏：{{name}}" aria-label="收藏／取消收藏：{{name}}"><i class="fa-{{#if favorite}}solid{{else}}regular{{/if}} fa-star" aria-hidden="true"></i></button>
               </div>
             </article>
+            {{/if}}
             {{/if}}
             {{/each}}
             </div></section>
