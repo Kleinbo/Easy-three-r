@@ -29,7 +29,10 @@ import {
   CONCENTRATION_SCENARIOS, concentrationDc, concentrationCheckSpec,
   rollConcentration, promptConcentration
 } from "./checks.js";
-import { grappleDcFromActor, grappleModifier, rollGrappleAction } from "./grapple.js";
+import {
+  grappleDcFromActor, grappleModifier, rollGrappleAction, startGrapple,
+  hasImprovedGrapple, installGrappleAutomation
+} from "./grapple.js";
 import {
   installPointBlankShot, pointBlankShotHelpers
 } from "./point-blank-shot.js";
@@ -120,7 +123,9 @@ export const automationApi = {
   grapple: {
     dc: grappleDcFromActor,
     modifier: grappleModifier,
-    roll: rollGrappleAction
+    roll: rollGrappleAction,
+    start: startGrapple,
+    hasImprovedGrapple
   },
   pointBlankShot: pointBlankShotHelpers
 };
@@ -144,6 +149,7 @@ Hooks.once("ready", () => {
   installMovementOpportunities();
   installSpellAutomation().catch(error => console.error(`${MODULE_ID}: spell automation install failed`, error));
   installPointBlankShot().catch(error => console.error(`${MODULE_ID}: point blank shot install failed`, error));
+  installGrappleAutomation();
   // Skeleton only: keep bootstrap observable without installing world data.
   console.info(`${MODULE_ID}: 3R automation skeleton ready.`);
 });

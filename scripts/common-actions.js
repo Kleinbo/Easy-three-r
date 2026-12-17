@@ -11,7 +11,7 @@ export const COMMON_ACTIONS = [
   { id: "concentration", name: "专注检定", kind: null, text: "按3R专注DC表计算DC，并调用D35E原生专注技能检定。" },
   { id: "aid", name: "援助他人", kind: "standard", text: "按本次援助对象进行攻击或技能检定，成功后由DM核对对应加值。" },
   { id: "feint", name: "虚招", kind: "standard", text: "以唬骗对抗察言观色；成功后对方在你的下次近战攻击中失去敏捷防御。精通虚招等能力可改变动作成本，由DM核对。" },
-  { id: "grapple", name: "擒抱", kind: "standard", text: "通常以一次近战攻击尝试抓握，再进行擒抱检定；HUD会把选中目标的CMD作为对抗DC并打开D35E原生擒抱检定。接触攻击、借机、体型和后续维持由玩家和DM核对。" },
+  { id: "grapple", name: "擒抱", kind: "standard", text: "依次结算目标借机攻击（精通擒抱或目标不能借机时跳过）、近战接触攻击、双方对抗擒抱检定；成功后双方自动获得擒抱状态。目标体型大两个等级以上自动失败；徒手击打伤害与后续维持由角色卡／DM核对。" },
   { id: "trip", name: "绊摔", kind: "standard", text: "通常替换一次近战攻击，先接触攻击再进行对抗；精通绊摔等例外由DM确认。全攻击中的一次绊摔不另占标准动作，请更正提醒。" },
   { id: "disarm", name: "卸除武器", kind: "standard", text: "通常替换一次近战攻击，双方对抗攻击检定；借机与精通卸除武器等例外由DM确认。全攻击时更正动作提醒。" },
   { id: "sunder", name: "击破武器", kind: "standard", text: "通常替换一次攻击，对抗成功后结算物品硬度与HP；物品伤害不自动扣除。全攻击时更正动作提醒。" },

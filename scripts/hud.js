@@ -9,7 +9,7 @@ import { applyCommonAction } from "./automation/common-actions.js";
 import { setCondition } from "./automation/conditions.js";
 import { listPresets, applyPreset } from "./automation/presets.js";
 import { promptConcentration, rollConcentration } from "./automation/checks.js";
-import { rollGrappleAction } from "./automation/grapple.js";
+import { startGrapple } from "./automation/grapple.js";
 
 const App = foundry.applications.api.HandlebarsApplicationMixin(foundry.applications.api.ApplicationV2);
 
@@ -361,18 +361,18 @@ export class ThreeRCombatHud extends App {
           return;
         }
         try {
-          const result = await rollGrappleAction(actor, targets[0], { event });
-          if (!result.roll) {
-            this.status = "已取消擒抱检定，动作记录未增加。";
+          const result = await startGrapple(actor, targets[0], { attackerToken: token, event });
+          if (result.pending) {
+            this.status = result.summary;
+            ui.notifications.warn(result.summary);
           } else {
             this.store.record(context, entry.kind, entry.name, true);
-            const outcome = result.success === null ? "结果待DM核对" : result.success ? "检定成功" : "检定未成功";
             await postHudAction(actor, token, {
               label: entry.name, kind: entry.kind,
-              detail: `擒抱检定 ${result.total ?? "—"} 对抗${result.targetName}的CMD ${result.dc}：${outcome}。接触攻击、借机、双方擒抱状态与后续维持请由玩家和DM核对。`,
+              detail: result.summary,
               context
             });
-            this.status = `擒抱检定 ${result.total ?? "—"} 对抗CMD ${result.dc}：${outcome}；动作已记录。`;
+            this.status = `${result.summary} 动作已记录。`;
           }
         } catch (error) { reportError(error); }
         this.refresh();
