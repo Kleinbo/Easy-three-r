@@ -20,7 +20,7 @@ https://kleinbo.github.io/Easy-three-r/module.json
 https://gcore.jsdelivr.net/gh/Kleinbo/Easy-three-r@main/module.json
 ```
 
-说明：`raw.githubusercontent.com` 在部分网络环境下会超时，导致 Foundry 更新模块时出现 `[easy-three-r] fetch failed`；因此清单改由 GitHub Pages 提供。压缩包仍从 GitHub Release 下载。jsDelivr 和 Release 清单可能有缓存延迟，仅作为备用。
+说明：`raw.githubusercontent.com` 在部分网络环境下会超时，导致 Foundry 更新模块时出现 `[easy-three-r] fetch failed`；因此清单改由 GitHub Pages 提供。压缩包仍从 GitHub Release 下载。jsDelivr 可能有缓存延迟，仅作为备用。
 
 ### 手动安装
 
