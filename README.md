@@ -2,7 +2,7 @@
 
 面向 **D35E 系统 + 中文 3R 合集（`zzzzz_3r_chn`）** 的 Foundry VTT 单模块整合版：把战斗 HUD、世界时间轴和 3R 规则自动化放进同一个模块，统一使用 `easy-three-r` 模块 ID、模板、样式、计时与 API。
 
-当前版本：`0.1.0-test.2`（测试版）。
+当前版本：`0.1.0-test.3`（测试版）。
 
 ## 安装
 
@@ -20,7 +20,7 @@ https://raw.githubusercontent.com/Kleinbo/Easy-three-r/main/module.json
 2. 世界启用 `Easy 3R`，重载世界。
 3. 如曾使用旧模块 `three-r-combat-hud`、`d35e-world-timeline`、`samson-3r-automation`，建议停用并删除，避免重复 HUD、重复计时和旧规则触发。
 
-测试版压缩包：<https://github.com/Kleinbo/Easy-three-r/releases/download/v0.1.0-test.2/easy-three-r-v0.1.0-test.2.zip>
+测试版压缩包：<https://github.com/Kleinbo/Easy-three-r/releases/download/v0.1.0-test.3/easy-three-r-v0.1.0-test.3.zip>
 
 ### 迁移说明
 
@@ -45,6 +45,8 @@ https://raw.githubusercontent.com/Kleinbo/Easy-three-r/main/module.json
 - **全防御**：自动施加 AC +4 闪避加值；翻滚技能达到 5 级时提升为 +6。
 - **防御式战斗**：D35E 原生攻击窗口处理攻击检定 -4；攻击真正结算后，由自动化施加 AC +2/+3 闪避加值，持续至下一轮。
 - **冲锋**：D35E 原生攻击窗口处理攻击检定 +2；攻击结算后由自动化施加 AC -2 减值，持续至下一轮。
+- **专注检定**：HUD 的「专注检定」按 3R 场景表计算 DC（施法防御、受伤、持续伤害、被擒抱/压制、剧烈运动、强风、纠缠、恶劣天气、分心法术），再调用 D35E 原生专注技能检定，DC 显示在技能卡上。
+- **擒抱检定**：HUD 的「擒抱」读取当前选中的单一目标，以目标 CMD（缺少 CMD 时用 10+CMB）作为 DC，打开 D35E 原生擒抱检定；成功后仅记录动作，不自动写入接触攻击、借机或双方擒抱状态。
 - **状态入口**：`api.conditions` 读取和设置 D35E 原生 `system.attributes.conditions.*`。目盲、眩目、耳聋、纠缠、擒抱、无助、麻痹、被压制、恐惧、恶心、震慑、疲乏、力竭、颤栗、俯卧等惩罚由 D35E 原生处理，自动化不重复叠加。
 - 无法确定是否可自动施加时，HUD 仍保留动作声明路径。
 
@@ -52,6 +54,13 @@ https://raw.githubusercontent.com/Kleinbo/Easy-three-r/main/module.json
 
 - 3R 武器娴熟在攻击检定时自动用敏捷替换力量，并按规则处理盾牌防具检定减值。
 - 只影响攻击检定，不改变伤害，也不写回角色卡持久数据。
+
+### 近程射击（Point Blank Shot）
+
+- 当角色拥有「近程射击 Point Blank Shot」专长、使用远程或投掷攻击、且单一目标在 30 尺内时自动生效。
+- 攻击检定 +1，伤害 +1；伤害加值按重击倍率结算，不额外生成伤害骰。
+- 攻击时短暂记住目标，清空目标后立即点击伤害卡仍可按原距离计算；超出 30 尺或目标不唯一时不施加。
+- 只处理武器攻击，不把远程法术当作近程射击目标。
 
 ### 偷袭与夹击
 
@@ -99,7 +108,7 @@ await api.presets.apply(token.actor, "homebrew-bless");
 - **法术自动化只覆盖数值型增益法术**：直接伤害、豁免法术、召唤、变形、控制、反制、法术抗力、专注维持、施法失败与奥术失败等不在自动处理范围。祝福/祈祷等目标上限、条件性效果、临时生命值、飞行机动性等由 GM 核对。
 - **移动借机只提醒**：不自动掷借机攻击、不自动扣借机次数；撤退起始格、滚翻、专长和特殊能力由 GM 裁定。
 - **偷袭与夹击依赖地图状态**：无法从 Token 视野、墙体或地形确定的情况会交由 GM；非方格地图不自动判定夹击。
-- **擒抱、专注、潜行/移动减值等**：仍走 HUD 声明或手动提醒，没有完整自动结算。
+- **擒抱与专注只做入口**：擒抱仅用选中目标的 CMD 打开原生擒抱检定，不自动完成接触攻击、借机攻击、双方状态或后续维持；专注仅计算 DC 并调用原生技能检定，不负责施法打断与法术位损失。潜行/移动等护甲检定减值由 D35E 原生按技能与装备计算，模块不重复叠加。
 - **中文合集依赖**：模块不内置 `zzzzz_3r_chn` 内容包；内容索引在 pack 缺失时返回空结果。
 - **旧模块数据不自动迁移**：旧 flag、旧世界设置和旧时间轴数据需要手动清理或重新记录。
 
@@ -117,6 +126,8 @@ scripts/
   automation/
     main.js               规则自动化入口与 API 聚合
     common-actions.js     通用动作（全防御、防御式战斗、冲锋 AC 效果）
+    checks.js             3R 专注 DC 表与原生专注检定入口
+    grapple.js            擒抱 DC 与原生擒抱检定入口
     sources.js            中文合集 pack 定位
     effects.js            临时效果与统一计时
     bonus-types.js        加值类型与叠层工具
@@ -125,6 +136,7 @@ scripts/
     conditions.js         D35E 原生状态读取/设置与系统已处理清单
     presets.js            GM 临时私设效果预设
     weapon-finesse.js     3R 武器娴熟攻击检定接入
+    point-blank-shot.js   近程射击攻击/伤害 +1（30 尺内远程）
     sneak-attack.js       3R 夹击、偷袭伤害与移动威胁判定
     movement-opportunities.js  离开威胁格时的 GM 移动借机提醒
     spells.js             常见 3.5 增益法术自动施加临时 buff
@@ -147,8 +159,8 @@ HUD、时间轴与自动化彼此直接导入或调用同一个模块 `api`，�
 
 ## 开发与验证
 
-- 已做：文件级合并、旧模块 ID 引用清理、30 个脚本的 Node 语法检查。
-- 已做：法术名称匹配、buff 数据构造/替换、偷袭与夹击判定的烟雾测试。
+- 已做：文件级合并、旧模块 ID 引用清理、35 个脚本的 Node 语法检查。
+- 已做：法术名称匹配、buff 数据构造/替换、偷袭与夹击判定、专注 DC 表、擒抱 CMD/检定、近程射击攻击/伤害/距离判定的纯函数烟雾测试。
 - 尚未做：Foundry 13/14 与 D35E 3.1+ 的实际运行测试。
 
 ## 许可

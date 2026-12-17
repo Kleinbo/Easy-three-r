@@ -25,6 +25,14 @@ import {
   installSpellAutomation, SPELL_EFFECTS, findSpellEffect, spellCasterLevel,
   spellChanges, spellDuration, spellEffectSpec, applySpellEffect
 } from "./spells.js";
+import {
+  CONCENTRATION_SCENARIOS, concentrationDc, concentrationCheckSpec,
+  rollConcentration, promptConcentration
+} from "./checks.js";
+import { grappleDcFromActor, grappleModifier, rollGrappleAction } from "./grapple.js";
+import {
+  installPointBlankShot, pointBlankShotHelpers
+} from "./point-blank-shot.js";
 
 /**
  * Entry point for the 3R rule automation skeleton.
@@ -101,7 +109,20 @@ export const automationApi = {
     duration: spellDuration,
     spec: spellEffectSpec,
     apply: applySpellEffect
-  }
+  },
+  concentration: {
+    scenarios: CONCENTRATION_SCENARIOS,
+    dc: concentrationDc,
+    spec: concentrationCheckSpec,
+    roll: rollConcentration,
+    prompt: promptConcentration
+  },
+  grapple: {
+    dc: grappleDcFromActor,
+    modifier: grappleModifier,
+    roll: rollGrappleAction
+  },
+  pointBlankShot: pointBlankShotHelpers
 };
 
 Hooks.once("init", () => {
@@ -122,6 +143,7 @@ Hooks.once("ready", () => {
   installSneakRules().catch(error => console.error(`${MODULE_ID}: sneak attack install failed`, error));
   installMovementOpportunities();
   installSpellAutomation().catch(error => console.error(`${MODULE_ID}: spell automation install failed`, error));
+  installPointBlankShot().catch(error => console.error(`${MODULE_ID}: point blank shot install failed`, error));
   // Skeleton only: keep bootstrap observable without installing world data.
   console.info(`${MODULE_ID}: 3R automation skeleton ready.`);
 });

@@ -8,6 +8,8 @@ import { HudFrame } from "./frame.js";
 import { applyCommonAction } from "./automation/common-actions.js";
 import { setCondition } from "./automation/conditions.js";
 import { listPresets, applyPreset } from "./automation/presets.js";
+import { promptConcentration, rollConcentration } from "./automation/checks.js";
+import { rollGrappleAction } from "./automation/grapple.js";
 
 const App = foundry.applications.api.HandlebarsApplicationMixin(foundry.applications.api.ApplicationV2);
 
@@ -339,6 +341,43 @@ export class ThreeRCombatHud extends App {
       if (!entry) return;
       if (entry.id === "movement-correction") return this.handle("reset-movement",data,event);
       if (entry.id === "step") return this.handle("step", data, event);
+      if (entry.id === "concentration") {
+        if (!owned(actor)) { ui.notifications.warn("你没有操纵这个角色的权限。"); return; }
+        const spec = await promptConcentration();
+        if (!spec || this.selection().choice?.key !== choice.key || !owned(actor)) return;
+        try {
+          const result = await rollConcentration(actor, { ...spec, event });
+          if (result.success === null) this.status = "已取消专注检定。";
+          else this.status = `专注检定${result.success ? "成功" : "失败"}：DC ${result.dc}（${result.scenarioName}）`;
+        } catch (error) { reportError(error); }
+        this.refresh();
+        return;
+      }
+      if (entry.id === "grapple") {
+        if (!owned(actor)) { ui.notifications.warn("你没有操纵这个角色的权限。"); return; }
+        const targets = [...game.user.targets].filter(target => target?.actor && target.id !== token?.id);
+        if (targets.length !== 1) {
+          ui.notifications.warn("请先选中一个目标，再使用擒抱检定。");
+          return;
+        }
+        try {
+          const result = await rollGrappleAction(actor, targets[0], { event });
+          if (!result.roll) {
+            this.status = "已取消擒抱检定，动作记录未增加。";
+          } else {
+            this.store.record(context, entry.kind, entry.name, true);
+            const outcome = result.success === null ? "结果待DM核对" : result.success ? "检定成功" : "检定未成功";
+            await postHudAction(actor, token, {
+              label: entry.name, kind: entry.kind,
+              detail: `擒抱检定 ${result.total ?? "—"} 对抗${result.targetName}的CMD ${result.dc}：${outcome}。接触攻击、借机、双方擒抱状态与后续维持请由玩家和DM核对。`,
+              context
+            });
+            this.status = `擒抱检定 ${result.total ?? "—"} 对抗CMD ${result.dc}：${outcome}；动作已记录。`;
+          }
+        } catch (error) { reportError(error); }
+        this.refresh();
+        return;
+      }
       if (["charge", "defensive", "aao"].includes(entry.id)) {
         const attacks = actor.items.filter(item => item.type === "attack" && item.system.actionType === "mwak");
         if (!attacks.length) { ui.notifications.warn("请先从武器页生成一个近战攻击方式。"); return; }
