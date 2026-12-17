@@ -138,7 +138,7 @@ async function rollTouchAttack(actor, targetActor) {
   };
 }
 
-function bestThreateningWeapon(targetToken, attackerToken) {
+export function bestThreateningWeapon(targetToken, attackerToken) {
   const actor = targetToken.actor;
   const candidates = (actor?.items ?? []).filter(item =>
     item.type === "attack"
@@ -151,9 +151,9 @@ function bestThreateningWeapon(targetToken, attackerToken) {
     || (Number(b.system?.attackBonus) || 0) - (Number(a.system?.attackBonus) || 0))[0];
 }
 
-async function rollOpportunityAttack(targetToken, attackerToken, attackerActor) {
+export async function rollOpportunityAttack(targetToken, attackerToken, attackerActor, weaponOverride = null) {
   const targetActor = targetToken.actor;
-  const weapon = bestThreateningWeapon(targetToken, attackerToken);
+  const weapon = weaponOverride ?? bestThreateningWeapon(targetToken, attackerToken);
   if (!weapon) return null;
 
   const { ItemRolls } = await loadD35e();
@@ -197,7 +197,7 @@ async function rollOpportunityAttack(targetToken, attackerToken, attackerActor) 
   };
 }
 
-async function postOpportunityDamageMessage(aoo, actor, sourceActor) {
+export async function postOpportunityDamageMessage(aoo, actor, sourceActor) {
   if (!aoo || aoo.hit !== true || !(aoo.damage > 0)) return null;
   const data = {
     actorUuid: actor.uuid,
@@ -205,6 +205,8 @@ async function postOpportunityDamageMessage(aoo, actor, sourceActor) {
     damage: Number(aoo.damage) || 0,
     damageEntries: aoo.damageEntries ?? [],
     enh: Number(aoo.enh) || 0,
+    total: Number(aoo.total) || null,
+    ac: Number(aoo.ac) || null,
     weaponName: aoo.weapon ?? "近战攻击",
     sourceName: sourceActor?.name ?? "借机攻击者",
     applied: false
@@ -213,6 +215,7 @@ async function postOpportunityDamageMessage(aoo, actor, sourceActor) {
     <div class="easy-three-r-aoo-damage">
       <p><strong>借机攻击命中</strong>：${escapeHtml(data.sourceName)} 用${escapeHtml(data.weaponName)}
       对 ${escapeHtml(actor.name)} 造成 ${data.damage} 点伤害。</p>
+      <p>攻击检定 ${data.total ?? "?"} 对 AC ${data.ac ?? "?"}。</p>
       <button type="button" data-e3r-apply-aoo-damage style="margin-top:4px;padding:4px 10px;cursor:pointer;">应用伤害</button>
     </div>`;
   try {

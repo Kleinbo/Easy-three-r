@@ -640,6 +640,14 @@ export class ThreeRCombatHud extends App {
         this.store.record(context, "standard", entry.name, false);
         this.store.record(context, "move", entry.name, false);
       } else this.store.record(context, entry.kind, entry.name, false);
+      if (entry.id === "withdraw" && game.combat?.started) {
+        await actor.setFlag(MODULE_ID, "withdraw", {
+          combatId: game.combat.id,
+          round: game.combat.round,
+          turn: game.combat.turn,
+          tokenId: token?.id ?? null
+        });
+      }
       await postHudAction(actor,token,{label:entry.name,kind:entry.kind,detail:entry.id==="defense"&&!defenseApplied?`${entry.text} 本次仅声明，AC增益尚未自动施加。`:entry.text,
         declared:!defenseApplied && !["prone","stand"].includes(entry.id),context});
       this.status = entry.kind ? `${entry.name}已记录；动作次数仅提醒。` : `${entry.name}不扣动作提醒。`;
