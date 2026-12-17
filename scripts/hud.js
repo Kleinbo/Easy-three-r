@@ -38,6 +38,10 @@ export class ThreeRCombatHud extends App {
     this.scroll = 0;
     this.draggedId = null;
     this.refreshTimer = null;
+    this.actionDrag = null;
+    this.pressTarget = null;
+    this.dragPreview = null;
+    this.globalDragBound = false;
   }
 
   selection() {
@@ -80,6 +84,7 @@ export class ThreeRCombatHud extends App {
     clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
     this.listenerAbort?.abort();
+    this.clearActionDrag();
     if (this.element) this.element.style.visibility = "hidden";
     // Selection changes should not queue the generic window-closing transition.
     return super.close({ animate: false, ...options });
@@ -196,6 +201,7 @@ export class ThreeRCombatHud extends App {
     this.listenerAbort?.abort();
     this.listenerAbort = new AbortController();
     const listenerOptions = { signal: this.listenerAbort.signal };
+    this.bindActionDrag();
     root.style.setProperty("--trh-scale", String(context.scale));
     root.style.setProperty("--trh-opacity", String(context.opacity));
     applyAppearance(root, context);
@@ -212,6 +218,10 @@ export class ThreeRCombatHud extends App {
       const button = event.target.closest("[data-trh-action]");
       if (button) this.handle(button.dataset.trhAction, button.dataset, event).catch(reportError);
     }, listenerOptions);
+    root.addEventListener("pointerdown", event => { this.pressTarget = event.target; }, listenerOptions);
+    for (const button of root.querySelectorAll('[data-trh-action="use"], [data-trh-action="common"]')) {
+      button.draggable = true;
+    }
     root.addEventListener("contextmenu", event => {
       const card = event.target.closest("[data-item-id]");
       if (!card) return;
@@ -244,15 +254,42 @@ export class ThreeRCombatHud extends App {
     }, listenerOptions);
     root.addEventListener("dragstart", event => {
       if (this.selection().choice?.key !== this.currentChoice?.key) { event.preventDefault(); return; }
-      const cell = event.target.closest(".trh-card[data-item-id]");
       const actor = this.currentChoice?.actor;
-      const item = actor?.items.get(cell?.dataset.itemId);
+      if (!actor || !owned(actor)) return;
+      const origin = this.pressTarget?.closest?.("[data-trh-action]") ? this.pressTarget : event.target;
+      const commonButton = origin.closest?.('[data-trh-action="common"]');
+      if (commonButton) {
+        const common = commonButton.dataset.common;
+        if (!common) return;
+        this.draggedId = null;
+        this.beginActionDrag({ action: "common", common }, event, commonButton);
+        if (event.dataTransfer) {
+          event.dataTransfer.effectAllowed = "copy";
+          event.dataTransfer.setData("text/plain", `easy-three-r:common:${common}`);
+        }
+        return;
+      }
+      const useButton = origin.closest?.('[data-trh-action="use"]');
+      const cell = origin.closest?.(".trh-card[data-item-id]")
+        ?? event.target.closest?.(".trh-card[data-item-id]");
+      const item = actor.items.get(useButton?.dataset.itemId ?? cell?.dataset.itemId);
       if (!item) return;
-      this.draggedId = item.id;
-      event.dataTransfer.effectAllowed = "copyMove";
-      event.dataTransfer.setData("text/plain", JSON.stringify({ type: "Item", uuid: item.uuid, trhActor: actor.uuid }));
+      this.draggedId = cell ? item.id : null;
+      if (useButton) {
+        this.beginActionDrag({
+          action: "use", itemId: item.id, common: useButton.dataset.common ?? ""
+        }, event, useButton);
+      }
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "copyMove";
+        event.dataTransfer.setData("text/plain", JSON.stringify({ type: "Item", uuid: item.uuid, trhActor: actor.uuid }));
+      }
     }, listenerOptions);
-    root.addEventListener("dragend", () => { this.draggedId = null; }, listenerOptions);
+    root.addEventListener("dragend", () => {
+      this.draggedId = null;
+      this.pressTarget = null;
+      this.clearActionDrag();
+    }, listenerOptions);
     root.querySelector(".trh-grid")?.addEventListener("dragover", event => { event.preventDefault(); }, listenerOptions);
     root.querySelector(".trh-grid")?.addEventListener("drop", event => { this.drop(event).catch(reportError); }, listenerOptions);
     if (this.focusSnapshot) {
@@ -286,6 +323,210 @@ export class ThreeRCombatHud extends App {
     }
     this.draggedId = null;
     this.refresh();
+  }
+
+  bindActionDrag() {
+    if (this.globalDragBound) return;
+    this.globalDragBound = true;
+    document.addEventListener("dragover", event => this.onActionDragOver(event), true);
+    document.addEventListener("drop", event => this.onActionDrop(event), true);
+    document.addEventListener("dragend", () => this.clearActionDrag(), true);
+  }
+
+  canvasView() {
+    return canvas?.app?.view ?? document.querySelector("canvas#board");
+  }
+
+  isPointOverCanvas(clientX, clientY) {
+    const view = this.canvasView();
+    if (!view) return false;
+    const rect = view.getBoundingClientRect();
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return false;
+    const top = document.elementFromPoint(clientX, clientY);
+    return top === view || view.contains(top) || Boolean(top?.closest?.("#board"));
+  }
+
+  canvasPointToWorld(clientX, clientY) {
+    const view = this.canvasView();
+    const transform = canvas?.stage?.worldTransform;
+    if (!view || !transform?.applyInverse) return null;
+    const rect = view.getBoundingClientRect();
+    return transform.applyInverse({ x: clientX - rect.left, y: clientY - rect.top });
+  }
+
+  tokenAtClientPoint(clientX, clientY) {
+    const world = this.canvasPointToWorld(clientX, clientY);
+    if (!world) return null;
+    const grid = Number(canvas?.grid?.size) || 100;
+    const candidates = [];
+    for (const token of canvas?.tokens?.placeables ?? []) {
+      const doc = token?.document;
+      if (!token?.actor || !doc || doc.hidden) continue;
+      const x = Number(doc.x) || 0;
+      const y = Number(doc.y) || 0;
+      const width = (Number(doc.width) || 1) * grid;
+      const height = (Number(doc.height) || 1) * grid;
+      if (world.x < x || world.x > x + width || world.y < y || world.y > y + height) continue;
+      const cx = x + width / 2;
+      const cy = y + height / 2;
+      candidates.push({ token, distance: (world.x - cx) ** 2 + (world.y - cy) ** 2 });
+    }
+    candidates.sort((a, b) => a.distance - b.distance);
+    return candidates[0]?.token ?? null;
+  }
+
+  tokenScreenCenter(token) {
+    const view = this.canvasView();
+    const transform = canvas?.stage?.worldTransform;
+    if (!view || !transform?.apply || !token?.center) return null;
+    const point = transform.apply(token.center);
+    const rect = view.getBoundingClientRect();
+    return { x: rect.left + point.x, y: rect.top + point.y };
+  }
+
+  beginActionDrag(payload, event, source) {
+    this.clearActionDrag();
+    const rect = source?.getBoundingClientRect?.();
+    const start = rect
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      : { x: Number(event?.clientX) || 0, y: Number(event?.clientY) || 0 };
+    this.actionDrag = { payload, start };
+    this.hideDragPreview();
+  }
+
+  clearActionDrag() {
+    this.actionDrag = null;
+    if (this.dragPreview) {
+      this.dragPreview.svg.remove();
+      this.dragPreview.label.remove();
+      this.dragPreview = null;
+    }
+  }
+
+  ensureDragPreview() {
+    if (this.dragPreview) return this.dragPreview;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("data-e3r-drag-preview", "");
+    Object.assign(svg.style, {
+      position: "fixed", inset: "0", width: "100vw", height: "100vh",
+      pointerEvents: "none", zIndex: "100000", display: "none"
+    });
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("stroke", "#f6c85f");
+    line.setAttribute("stroke-width", "3");
+    line.setAttribute("stroke-dasharray", "10 7");
+    line.setAttribute("stroke-linecap", "round");
+    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    dot.setAttribute("r", "7");
+    dot.setAttribute("fill", "#f6c85f");
+    const ring = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    ring.setAttribute("r", "15");
+    ring.setAttribute("fill", "rgba(246,200,95,0.16)");
+    ring.setAttribute("stroke", "#f6c85f");
+    ring.setAttribute("stroke-width", "2");
+    svg.append(line, ring, dot);
+    document.body.appendChild(svg);
+    const label = document.createElement("div");
+    Object.assign(label.style, {
+      position: "fixed", zIndex: "100001", pointerEvents: "none", display: "none",
+      padding: "4px 8px", borderRadius: "6px", background: "rgba(20,20,24,0.92)",
+      color: "#fff", border: "1px solid #f6c85f", fontSize: "13px", whiteSpace: "nowrap"
+    });
+    document.body.appendChild(label);
+    this.dragPreview = { svg, line, ring, dot, label };
+    return this.dragPreview;
+  }
+
+  hideDragPreview() {
+    if (!this.dragPreview) return;
+    this.dragPreview.svg.style.display = "none";
+    this.dragPreview.label.style.display = "none";
+  }
+
+  updateDragPreview(clientX, clientY, token) {
+    if (!this.actionDrag) return;
+    const preview = this.ensureDragPreview();
+    const end = token ? this.tokenScreenCenter(token) : null;
+    const target = end ?? { x: clientX, y: clientY };
+    const start = this.actionDrag.start;
+    preview.line.setAttribute("x1", String(start.x));
+    preview.line.setAttribute("y1", String(start.y));
+    preview.line.setAttribute("x2", String(target.x));
+    preview.line.setAttribute("y2", String(target.y));
+    preview.dot.setAttribute("cx", String(target.x));
+    preview.dot.setAttribute("cy", String(target.y));
+    preview.ring.setAttribute("cx", String(target.x));
+    preview.ring.setAttribute("cy", String(target.y));
+    preview.svg.style.display = "block";
+    preview.label.style.display = "block";
+    preview.label.textContent = token
+      ? `松开确认：${token.name ?? token.actor?.name ?? "目标"}`
+      : "拖到 Token 上";
+    preview.label.style.left = `${clientX + 16}px`;
+    preview.label.style.top = `${clientY + 16}px`;
+  }
+
+  onActionDragOver(event) {
+    if (!this.actionDrag) return;
+    if (this.element?.contains(event.target)) {
+      this.hideDragPreview();
+      return;
+    }
+    if (!this.isPointOverCanvas(event.clientX, event.clientY)) {
+      this.hideDragPreview();
+      return;
+    }
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    this.updateDragPreview(
+      event.clientX, event.clientY,
+      this.tokenAtClientPoint(event.clientX, event.clientY)
+    );
+  }
+
+  onActionDrop(event) {
+    if (!this.actionDrag) return;
+    const payload = this.actionDrag.payload;
+    if (this.element?.contains(event.target)
+      || !this.isPointOverCanvas(event.clientX, event.clientY)) {
+      this.clearActionDrag();
+      return;
+    }
+    const token = this.tokenAtClientPoint(event.clientX, event.clientY);
+    if (!token) {
+      this.clearActionDrag();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation?.();
+    this.clearActionDrag();
+    this.dropActionOnToken(payload, token, event).catch(reportError);
+  }
+
+  async dropActionOnToken(payload, token, event) {
+    const choice = this.selection().choice;
+    if (!choice || choice.key !== this.currentChoice?.key || !owned(choice.actor)) {
+      ui.notifications.warn("当前角色选择已变化，未执行拖放动作。");
+      return;
+    }
+    if (!token?.actor) {
+      ui.notifications.warn("该 Token 没有关联角色。");
+      return;
+    }
+    if (this.busy) {
+      ui.notifications.info("当前操作尚未结束，请先完成或关闭原生窗口。");
+      return;
+    }
+    if (payload.action === "use" && !choice.actor.items.get(payload.itemId)) {
+      ui.notifications.warn("当前角色已没有该条目。");
+      return;
+    }
+    await token.setTarget(true, {
+      user: game.user, releaseOthers: true, groupSelection: false
+    });
+    this.status = `已选择目标：${token.name ?? token.actor.name}`;
+    await this.handle(payload.action, payload, event);
   }
 
   openDetails(id) {

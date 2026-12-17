@@ -22,13 +22,20 @@ let d35e = null;
 
 async function loadD35e() {
   if (d35e) return d35e;
-  const [{ ItemRolls }, { Roll35e }, { ItemCombatChangesHelper }] = await Promise.all([
+  const [{ ItemRolls }, { Roll35e }, { ItemCombatChangesHelper }, { ActorDamageHelper }] = await Promise.all([
     import("../../../../systems/D35E/module/item/extensions/rolls.js"),
     import("../../../../systems/D35E/module/roll.js"),
-    import("../../../../systems/D35E/module/item/helpers/itemCombatChangesHelper.js")
+    import("../../../../systems/D35E/module/item/helpers/itemCombatChangesHelper.js"),
+    import("../../../../systems/D35E/module/actor/helpers/actorDamageHelper.js")
   ]);
-  d35e = { ItemRolls, Roll35e, ItemCombatChangesHelper };
+  d35e = { ItemRolls, Roll35e, ItemCombatChangesHelper, ActorDamageHelper };
   return d35e;
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[char]));
 }
 
 function featLabel(item) {
@@ -152,15 +159,27 @@ async function rollOpportunityAttack(targetToken, attackerToken, attackerActor) 
   const { ItemRolls } = await loadD35e();
   const data = prepareItemRollData(targetActor, weapon);
   await addCombatChanges(targetActor, weapon.type, data, weapon);
-  const attackRoll = await new ItemRolls(weapon).rollAttack({ data, primaryAttack: true });
+  const enh = Number(weapon.system?.enh) || 0;
+  const attackRoll = await new ItemRolls(weapon).rollAttack({
+    data, primaryAttack: true, replacedEnh: enh
+  });
   const total = Number(attackRoll?.total);
   const ac = Number(attackerActor?.system?.attributes?.ac?.normal?.total);
   const hit = Number.isFinite(total) && Number.isFinite(ac) ? total >= ac : null;
   let damage = 0;
+  let damageEntries = [];
   if (hit === true) {
     try {
-      const damageRolls = await new ItemRolls(weapon).rollDamage({ critical: false, primaryAttack: true });
+      const damageRolls = await new ItemRolls(weapon).rollDamage({
+        data, critical: false, primaryAttack: true, replacedEnh: enh
+      });
       damage = (damageRolls ?? []).reduce((sum, entry) => sum + (Number(entry?.roll?.total) || 0), 0);
+      damageEntries = (damageRolls ?? []).map(entry => ({
+        roll: { total: Number(entry?.roll?.total) || 0 },
+        damageType: entry?.damageType,
+        damageTypeUid: entry?.damageTypeUid,
+        source: entry?.source
+      }));
     } catch (error) {
       console.warn(`${MODULE_ID}: grapple opportunity damage failed`, error);
     }
@@ -172,8 +191,79 @@ async function rollOpportunityAttack(targetToken, attackerToken, attackerActor) 
     ac: Number.isFinite(ac) ? ac : null,
     hit,
     damage,
+    damageEntries,
+    enh,
     attackRoll
   };
+}
+
+async function postOpportunityDamageMessage(aoo, actor, sourceActor) {
+  if (!aoo || aoo.hit !== true || !(aoo.damage > 0)) return null;
+  const data = {
+    actorUuid: actor.uuid,
+    actorId: actor.id,
+    damage: Number(aoo.damage) || 0,
+    damageEntries: aoo.damageEntries ?? [],
+    enh: Number(aoo.enh) || 0,
+    weaponName: aoo.weapon ?? "近战攻击",
+    sourceName: sourceActor?.name ?? "借机攻击者",
+    applied: false
+  };
+  const content = `
+    <div class="easy-three-r-aoo-damage">
+      <p><strong>借机攻击命中</strong>：${escapeHtml(data.sourceName)} 用${escapeHtml(data.weaponName)}
+      对 ${escapeHtml(actor.name)} 造成 ${data.damage} 点伤害。</p>
+      <button type="button" data-e3r-apply-aoo-damage style="margin-top:4px;padding:4px 10px;cursor:pointer;">应用伤害</button>
+    </div>`;
+  try {
+    return await ChatMessage.create({
+      content,
+      flags: { [MODULE_ID]: { grappleAooDamage: data } }
+    });
+  } catch (error) {
+    console.warn(`${MODULE_ID}: grapple opportunity damage card failed`, error);
+    return null;
+  }
+}
+
+/**
+ * Apply an opportunity attack's damage to the character who was hit. D35E's
+ * calculateDamageToActor is used when available so DR, energy resistance and
+ * immunities are respected; otherwise the rolled total is used directly.
+ */
+export async function applyGrappleOpportunityDamage(actor, data) {
+  if (!actor) throw new Error("找不到受伤角色。");
+  if (!game.user?.isGM && !actor.testUserPermission?.(game.user, "OWNER")) {
+    throw new Error("需要该角色的所有者权限，才能应用伤害。");
+  }
+  const { ActorDamageHelper } = await loadD35e();
+  let value = Number(data?.damage) || 0;
+  let nonLethalDamage = 0;
+  if (Array.isArray(data?.damageEntries) && data.damageEntries.length
+    && typeof ActorDamageHelper?.calculateDamageToActor === "function") {
+    const calculated = ActorDamageHelper.calculateDamageToActor(
+      actor, data.damageEntries, {}, {}, Number(data.enh) || 0, false, false, false, false
+    );
+    value = Number(calculated?.damage) || 0;
+    nonLethalDamage = Number(calculated?.nonLethalDamage) || 0;
+    if (calculated?.damagePoolPossibleReductionsUpdate?.length
+      && typeof actor.updateDamageReductionPoolItems === "function") {
+      await actor.updateDamageReductionPoolItems(calculated.damagePoolPossibleReductionsUpdate);
+    }
+  }
+  const hp = actor.system?.attributes?.hp ?? {};
+  const temp = Number(hp.temp) || 0;
+  const existingNonLethal = Number(hp.nonlethal) || 0;
+  const absorbed = value > 0 ? Math.min(temp, value) : 0;
+  const nonLethalHeal = value < 0 ? value : 0;
+  const max = Number(hp.max) || 0;
+  const nextValue = Math.min(max, Math.max(-100, (Number(hp.value) || 0) - (value - absorbed)));
+  await actor.update({
+    "system.attributes.hp.nonlethal": Math.max(existingNonLethal + nonLethalDamage + nonLethalHeal, 0),
+    "system.attributes.hp.temp": temp - absorbed,
+    "system.attributes.hp.value": nextValue
+  });
+  return { value, nonLethalDamage };
 }
 
 async function grappleCheck(actor) {
@@ -292,6 +382,7 @@ export async function startGrapple(actor, target, options = {}) {
         };
       }
       if (aoo.performed && aoo.hit === true && aoo.damage > 0) {
+        await postOpportunityDamageMessage(aoo, actor, targetActor);
         return {
           success: false, stage: "aoo", stages,
           summary: `擒抱失败：${target.name ?? targetActor.name}借机攻击命中（${aoo.total} 对 AC ${aoo.ac}），造成 ${aoo.damage} 点伤害。`
@@ -411,6 +502,43 @@ export function installGrappleAutomation() {
     } catch (error) {
       console.error(`${MODULE_ID}: grapple condition update failed`, error);
     }
+  });
+  Hooks.on("renderChatMessageHTML", (message, html) => {
+    const root = html?.[0] ?? html;
+    const button = root?.querySelector?.("[data-e3r-apply-aoo-damage]");
+    if (!button) return;
+    const data = message?.flags?.[MODULE_ID]?.grappleAooDamage
+      ?? message?.getFlag?.(MODULE_ID, "grappleAooDamage");
+    if (!data) return;
+    if (data.applied) {
+      button.disabled = true;
+      button.textContent = "已应用伤害";
+      return;
+    }
+    button.addEventListener("click", async event => {
+      event.preventDefault();
+      if (button.dataset.busy === "true") return;
+      button.dataset.busy = "true";
+      button.disabled = true;
+      try {
+        const document = globalThis.fromUuid
+          ? await globalThis.fromUuid(data.actorUuid)
+          : game.actors?.get?.(data.actorId);
+        const actor = document?.documentName === "Actor" ? document : document?.actor;
+        if (!actor) throw new Error("找不到受伤角色。");
+        const result = await applyGrappleOpportunityDamage(actor, data);
+        await message.setFlag?.(MODULE_ID, "grappleAooDamage", {
+          ...data, applied: true, appliedValue: result.value, appliedNonLethal: result.nonLethalDamage
+        });
+        button.textContent = `已应用伤害（${result.value}）`;
+        ui.notifications?.info?.(`${actor.name} 已应用 ${result.value} 点伤害。`);
+      } catch (error) {
+        console.error(`${MODULE_ID}: apply grapple opportunity damage failed`, error);
+        button.disabled = false;
+        button.dataset.busy = "false";
+        ui.notifications?.warn?.(error.message ?? String(error));
+      }
+    });
   });
 }
 
