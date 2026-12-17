@@ -54,7 +54,7 @@ automation/
   weapon-finesse.js  3R 武器娴熟攻击检定接入
   point-blank-shot.js 近程射击攻击/伤害 +1
   sneak-attack.js    3R 夹击判定、偷袭伤害与攻击窗口自动勾选、移动威胁判定
-  movement-opportunities.js  离开威胁格时的移动借机攻击与伤害卡
+  movement-opportunities.js  离开威胁格时的借机提示、原生攻击窗口与次数统计
   spells.js          常见 3.5 增益法术自动施加临时 buff
   main.js            注册与 API 导出
 ```
@@ -88,7 +88,7 @@ automation/
 - D35E 3.1.0 已在角色准备/攻击窗口中自动处理以下状态：目盲、炫目、耳聋、纠缠、被擒抱、无助、麻痹、被压制、恐惧、恶心、震慑、疲乏、力竭、颤栗、俯卧。自动化不重复施加这些惩罚。
 - `conditions.set(actor, key, active)` 只设置 D35E 原生 `system.attributes.conditions.*` 标记；HUD 的卧倒/起身已改走该入口。
 - 夹击与偷袭由 `sneak-attack.js` 在 D35E `ChatAttack.addAttack` / `D35E.ChatAttack.preAddDamage` 入口处理：自动判定夹击并在攻击窗口勾选，命中结算时追加精准伤害；夹击加值与偷袭伤害不会写回角色卡。
-- 离开敌人威胁格时由 `movement-opportunities.js` 给 GM 发送移动借机提醒；只提醒，不自动掷骰或扣借机次数。角色卡上的专注检定仍走 D35E 原生。
+- 离开敌人威胁格时由 `movement-opportunities.js` 给 GM 与可借机者发送提示卡；点击武器后打开 D35E 原生攻击窗口，不再自动掷骰。角色卡上的专注检定仍走 D35E 原生。
 - 潜行/移动减值等仍需 DM 按实际场景裁定的项目继续走 HUD 提示，避免过度自动化。
 - 规则保持“仅提醒/自动施加”的边界，避免过度自动化。
 
@@ -119,7 +119,7 @@ await api.presets.apply(token.actor, "homebrew-bless");
 
 **阶段 7：偷袭／夹击、移动借机攻击与法术效果（已完成首版）**
 - **偷袭／夹击**：`sneak-attack.js` 按 3.5 规则在方格地图上判定夹击（对面威胁、免疫夹击类型、精通直觉闪避、30 尺远程限制等），并在 D35E 原生攻击窗口自动勾选夹击；攻击结算时夹击提供 +2 无名加值，符合条件则追加 `Xd6` 精准偷袭伤害（不乘重击、不穿透精准免疫）。首轮措手不及、失去敏捷防御、隐身、目盲等条件纳入判定，无法确定视野或地形时留给 GM。
-- **移动借机攻击**：`movement-opportunities.js` 监听 `moveToken`，在战斗进行中、棋子实际离开敌人威胁格时，为该敌人选择可用近战攻击条目，调用 `ItemRolls.rollAttack/rollDamage` 对抗移动者 AC；命中并造成伤害时复用 `grapple.js` 的伤害按钮数据与 D35E 减伤/HP 结算。每轮每个攻击者只触发一次，记录保存在战斗 flag `aooSpent`；快步、传送、撤销不会误触发。HUD 声明「撤退」会写入 `withdraw` flag，只豁免起始格的借机，后续离开的威胁格仍会触发；非 HUD 撤退、滚翻与特殊能力留给 GM。
+- **移动借机攻击**：`movement-opportunities.js` 监听 `moveToken`，在战斗进行中、棋子实际离开敌人威胁格时，生成 whisper 给 GM 与该敌人角色所有者的提示卡；每个仍能威胁离开格子的已装备／可用近战攻击条目对应一个武器按钮。点击按钮会选中移动者并调用 `weapon.use({skipDialog:false})` 打开 D35E 原生攻击窗口；只有确认并掷骰后才记录消耗，取消窗口不消耗。借机次数读取 D35E 战斗追踪器的 `aaoCount`／`usedAaoCount`，并用角色 flag `aooUsed` 记录提示卡确认过的次数，两者取较高值；「战斗反射」按 `1 + 敏捷调整值` 给出下限。多个不同移动者可在同一轮分别触发同一敌人的借机，每个敌人对同一个移动者每轮只提示一次。快步、传送、撤销不会误触发；HUD 声明「撤退」会写入 `withdraw` flag，只豁免起始格的借机，后续离开的威胁格仍会触发；非 HUD 撤退、滚翻与特殊能力留给 GM。
 - **法术效果**：`spells.js` 在 `ItemUse.useSpell` 结算后按法术名/别名匹配 25 个常见 3.5 增益法术（提升抗力、祝福术、灾祸术、法师护甲、虔诚护盾、蛮牛之力等），自动创建带统一 `easy-three-r` 计时 key 的 D35E 临时 buff；目标法术读取选中 Token，多目标法术对选中角色逐个施加；条件性效果与临时生命值等仍由 GM 核对。
 
 **阶段 8：专注与擒抱（已完成首版；擒抱已扩展为开场全流程和借机伤害按钮）**
@@ -134,6 +134,6 @@ await api.presets.apply(token.actor, "homebrew-bless");
 - 临时私设预设经 `game.settings` 世界设置持久化与施加时，D35E `changes` 目标/子目标字段在实际角色卡上的表现。
 - 专注检定在 D35E 原生技能窗口中的 DC 显示、成功/失败与可选专长交互。
 - 擒抱全流程在 Foundry 中的借机攻击、接触攻击、双方对抗、跨玩家状态施加（在线 GM socket）、体型差与动作记录表现；借机伤害按钮在 Foundry 中的 D35E 减伤/HP 更新、消息 flag 防重复与重复渲染表现。
-- 移动借机攻击在 Foundry 中的威胁格判定、借机伤害卡、战斗 flag `aooSpent` 的跨页面/回合记录、HUD 撤退起始格豁免以及多敌人并行结算表现。
+- 移动借机攻击在 Foundry 中的提示卡 whisper、D35E 原生攻击窗口、取消不扣次、角色 flag `aooUsed` 与战斗追踪器 `usedAaoCount` 合并、战斗反射次数、跨页面/回合记录、HUD 撤退起始格豁免以及多敌人并行提示表现。
 - 近程射击在 D35E 攻击窗口、重击伤害与清空目标后伤害卡中的 +1 注入。
 - 时间轴旧数据（`d35e-world-timeline` flag）迁移策略：当前未迁移，只统一新写入数据。

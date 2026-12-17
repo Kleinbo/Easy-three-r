@@ -138,17 +138,20 @@ async function rollTouchAttack(actor, targetActor) {
   };
 }
 
-export function bestThreateningWeapon(targetToken, attackerToken) {
+export function threateningWeapons(targetToken, attackerToken) {
   const actor = targetToken.actor;
   const candidates = (actor?.items ?? []).filter(item =>
     item.type === "attack"
     && item.system?.actionType === "mwak"
     && armed(item)
     && threatens(targetToken, attackerToken, item).value === true);
-  if (!candidates.length) return null;
   return candidates.sort((a, b) =>
     (Number(b.system?.enh) || 0) - (Number(a.system?.enh) || 0)
-    || (Number(b.system?.attackBonus) || 0) - (Number(a.system?.attackBonus) || 0))[0];
+    || (Number(b.system?.attackBonus) || 0) - (Number(a.system?.attackBonus) || 0));
+}
+
+export function bestThreateningWeapon(targetToken, attackerToken) {
+  return threateningWeapons(targetToken, attackerToken)[0] ?? null;
 }
 
 export async function rollOpportunityAttack(targetToken, attackerToken, attackerActor, weaponOverride = null) {

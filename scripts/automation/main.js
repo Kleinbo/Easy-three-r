@@ -20,7 +20,9 @@ import {
   installSneakRules, prepareSneakAttack, sneakDamage, finishSneakAttack,
   sneakRuleHelpers
 } from "./sneak-attack.js";
-import { installMovementOpportunities } from "./movement-opportunities.js";
+import {
+  installMovementOpportunities, opportunityState, hasCombatReflexes
+} from "./movement-opportunities.js";
 import {
   installSpellAutomation, SPELL_EFFECTS, findSpellEffect, spellCasterLevel,
   spellChanges, spellDuration, spellEffectSpec, applySpellEffect
@@ -127,7 +129,11 @@ export const automationApi = {
     start: startGrapple,
     hasImprovedGrapple
   },
-  pointBlankShot: pointBlankShotHelpers
+  pointBlankShot: pointBlankShotHelpers,
+  movement: {
+    opportunityState,
+    hasCombatReflexes
+  }
 };
 
 Hooks.once("init", () => {
