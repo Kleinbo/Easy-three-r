@@ -46,7 +46,7 @@ export function hasImprovedGrapple(actor) {
     if (item.getFlag?.(MODULE_ID, "unselected")) return false;
     const label = featLabel(item);
     const named = /improved\s+grapple/i.test(label)
-      || (/精通擒抱/.test(label) && !/improved\s+grab/i.test(label))
+      || (/精通擒抱/.test(label) && !/攫抓|擒抓|improved\s+grab/i.test(label))
       || item.system?.customTag === "improvedGrapple";
     if (!named) return false;
     if (item.hasUnmetRequirements) {
@@ -301,6 +301,7 @@ export async function startGrapple(actor, target, options = {}) {
   }
 
   // Step 2: melee touch attack against touch AC.
+  const skipNote = stages.aoo.skipped ? `借机攻击跳过（${stages.aoo.skipped}）；` : "";
   const touch = await rollTouchAttack(actor, targetActor);
   stages.touch = touch;
   if (touch.hit === null) {
@@ -312,7 +313,7 @@ export async function startGrapple(actor, target, options = {}) {
   if (!touch.hit) {
     return {
       success: false, stage: "touch", stages,
-      summary: `擒抱失败：近战接触攻击 ${touch.total} 未命中${target.name ?? targetActor.name}的接触AC ${touch.ac}。`
+      summary: `擒抱失败：${skipNote}近战接触攻击 ${touch.total} 未命中${target.name ?? targetActor.name}的接触AC ${touch.ac}。`
     };
   }
 
@@ -322,7 +323,7 @@ export async function startGrapple(actor, target, options = {}) {
   if (attackerSize >= 0 && targetSize >= 0 && targetSize - attackerSize >= 2) {
     return {
       success: false, stage: "size", stages,
-      summary: `接触攻击命中（${touch.total} 对接触AC ${touch.ac}），但目标体型比攻击者大两个等级以上，擒抱自动失败。`
+      summary: `${skipNote}接触攻击命中（${touch.total} 对接触AC ${touch.ac}），但目标体型比攻击者大两个等级以上，擒抱自动失败。`
     };
   }
 
@@ -338,7 +339,7 @@ export async function startGrapple(actor, target, options = {}) {
   if (opposed.winner !== "attacker") {
     return {
       success: false, stage: "check", stages,
-      summary: `接触攻击命中（${touch.total} 对接触AC ${touch.ac}），但对抗擒抱检定未成功：攻击者 ${opposed.attacker.total}，目标 ${opposed.target.total}（调整值 ${opposed.attacker.modifier} 对 ${opposed.target.modifier}）。`
+      summary: `接触攻击命中（${touch.total} 对接触AC ${touch.ac}），但对抗擒抱检定未成功：攻击者 ${opposed.attacker.total}，目标 ${opposed.target.total}（调整值 ${opposed.attacker.modifier} 对 ${opposed.target.modifier}）。${skipNote}`
     };
   }
 
@@ -351,7 +352,7 @@ export async function startGrapple(actor, target, options = {}) {
   const checkLine = `对抗擒抱检定 ${opposed.attacker.total} 对 ${opposed.target.total}（调整值 ${opposed.attacker.modifier} 对 ${opposed.target.modifier}${opposed.attempts > 1 ? `，平手后重掷 ${opposed.attempts - 1} 次` : ""}）`;
   return {
     success: true, stage: "complete", stages,
-    summary: `擒抱成功！接触攻击 ${touch.total} 对接触AC ${touch.ac}；${checkLine}。双方获得擒抱状态（${conditionText(states)}）。徒手击打伤害与后续维持请按角色卡/规则结算，生命值未自动扣除。`
+    summary: `擒抱成功！${skipNote}接触攻击 ${touch.total} 对接触AC ${touch.ac}；${checkLine}。双方获得擒抱状态（${conditionText(states)}）。徒手击打伤害与后续维持请按角色卡/规则结算，生命值未自动扣除。`
   };
 }
 

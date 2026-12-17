@@ -106,11 +106,12 @@ function weaponDestroyed(weapon) {
 export function reach(item) {
   const actor = item.actor;
   const weapon = weaponFor(item);
-  const size = actor.system?.traits?.size;
   const declared = actor.system?.traits?.reach;
+  // D35E often leaves reach empty on NPC attack items. 3R's default reach is
+  // 5 ft.; treat a missing value as 5 ft. instead of making threat unknown.
   const base = declared != null && String(declared).trim() !== ""
     ? Number(declared)
-    : ["med", "sm", "medium", "small"].includes(size) ? 5 : null;
+    : 5;
   if (base == null || !Number.isFinite(base)) return null;
   const extended = Boolean((weapon?.system?.properties ?? item.system?.originalWeaponProperties)?.rch);
   return { min: extended ? base : 0, max: extended ? base * 2 : base };
@@ -119,11 +120,19 @@ export function reach(item) {
 export function armed(item) {
   if (item.system?.melded || weaponDestroyed(weaponFor(item))) return false;
   const weapon = weaponFor(item);
+  const npc = item.actor?.type === "npc";
   if (weapon) {
-    return weapon.system?.equipped && !weapon.system?.melded && weapon.system?.weaponSubtype !== "ranged"
+    // NPC stat-block weapons sometimes arrive with equipped=false. Their listed
+    // melee attacks are still usable, so only player characters require the
+    // equipped toggle to be on.
+    const equipped = npc || Boolean(weapon.system?.equipped);
+    return equipped && !weapon.system?.melded && weapon.system?.weaponSubtype !== "ranged"
       && (!item.system?.actionType || item.system.actionType === "mwak");
   }
-  if (item.type === "weapon") return item.system?.equipped && item.system?.weaponSubtype !== "ranged";
+  if (item.type === "weapon") {
+    const equipped = npc || Boolean(item.system?.equipped);
+    return equipped && item.system?.weaponSubtype !== "ranged";
+  }
   if (item.type !== "attack" || item.system?.actionType !== "mwak") return false;
   if (item.system?.attackType === "natural") return true;
   const unarmed = ["unarmed", "unarmedstrike", "unarmed strike"]
