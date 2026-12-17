@@ -11,16 +11,16 @@
 在 Foundry VTT 的「安装模块 → 通过清单地址安装」中填写：
 
 ```text
-https://github.com/Kleinbo/Easy-three-r/releases/download/manifest/module.json
+https://kleinbo.github.io/Easy-three-r/module.json
 ```
 
-该地址是固定清单，后续版本更新会替换其中的 `module.json` 内容，不需要重新复制地址。如果当前网络无法访问 GitHub，可尝试备用清单：
+该地址是固定清单，后续版本会随仓库 `main` 分支自动更新，不需要重新复制地址。如果当前网络无法访问 GitHub Pages，可尝试备用清单：
 
 ```text
 https://gcore.jsdelivr.net/gh/Kleinbo/Easy-three-r@main/module.json
 ```
 
-说明：`raw.githubusercontent.com` 在部分网络环境下会超时，导致 Foundry 更新模块时出现 `[easy-three-r] fetch failed`；因此清单改由 GitHub Release 资产提供。压缩包也从 GitHub Release 下载。jsDelivr 可能有缓存延迟，仅作为备用。
+说明：`raw.githubusercontent.com` 在部分网络环境下会超时，导致 Foundry 更新模块时出现 `[easy-three-r] fetch failed`；因此清单改由 GitHub Pages 提供。压缩包仍从 GitHub Release 下载。jsDelivr 和 Release 清单可能有缓存延迟，仅作为备用。
 
 ### 手动安装
 
