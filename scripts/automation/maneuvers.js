@@ -1,0 +1,417 @@
+import { MODULE_ID } from "../constants.js";
+import { setCondition } from "./conditions.js";
+import { effectIsActive } from "./effects.js";
+import { actorToken, incapacitated, threatens } from "./sneak-attack.js";
+import {
+  addCombatChanges, postOpportunityDamageMessage,
+  prepareItemRollData, rollOpportunityAttack, rollTouchAttack
+} from "./grapple.js";
+
+/**
+ * 3R combat maneuvers that share the grapple structure: an optional target
+ * opportunity attack, a melee touch attack, then an opposed check. Weapon
+ * damage and dropped items remain table decisions unless explicitly noted.
+ */
+
+let installed = false;
+let d35e = null;
+
+async function loadD35e() {
+  if (d35e) return d35e;
+  const [{ ItemRolls }, { Roll35e }] = await Promise.all([
+    import("../../../../systems/D35E/module/item/extensions/rolls.js"),
+    import("../../../../systems/D35E/module/roll.js")
+  ]);
+  d35e = { ItemRolls, Roll35e };
+  return d35e;
+}
+
+function featLabel(item) {
+  return `${item?.name ?? ""} ${item?.originalName ?? ""}`.trim();
+}
+
+function hasImprovedFeat(actor, patterns, customTag) {
+  return Boolean(actor?.items?.some(item => {
+    if (item.type !== "feat" || !effectIsActive(item)) return false;
+    if (item.getFlag?.(MODULE_ID, "unselected")) return false;
+    const label = featLabel(item);
+    const named = patterns.some(pattern => pattern.test(label))
+      || (customTag && item.system?.customTag === customTag);
+    if (!named) return false;
+    if (item.hasUnmetRequirements) {
+      try {
+        const unmet = item.hasUnmetRequirements(foundry.utils.deepClone(actor.getRollData()));
+        if (Array.isArray(unmet) && unmet.length) return false;
+      } catch { /* Optional in non-D35E test environments. */ }
+    }
+    return true;
+  }));
+}
+
+export function hasImprovedTrip(actor) {
+  return hasImprovedFeat(actor, [/improved\s+trip/i, /精通(?:拌|绊)摔/], "improvedTrip");
+}
+
+export function hasImprovedDisarm(actor) {
+  return hasImprovedFeat(actor, [/improved\s+disarm/i, /精通卸除武器/], "improvedDisarm");
+}
+
+export function hasImprovedSunder(actor) {
+  return hasImprovedFeat(actor, [/improved\s+sunder/i, /精通击破武器/], "improvedSunder");
+}
+
+async function maneuverCheck(actor, bonus = 0) {
+  const { Roll35e } = await loadD35e();
+  const data = actor.getRollData();
+  const cmb = Number(actor.system?.attributes?.cmb?.total) || 0;
+  const base = cmb - Math.max(0, Math.abs(Number(actor.system?.attributes?.energyDrain) || 0));
+  data.e3rManeuverModifier = base;
+  data.e3rManeuverBonus = Number(bonus) || 0;
+  const roll = await new Roll35e("1d20 + @e3rManeuverModifier + @e3rManeuverBonus", data).roll();
+  return {
+    roll,
+    total: Number(roll?.total),
+    modifier: base + (Number(bonus) || 0)
+  };
+}
+
+async function opposedManeuver(actor, targetActor, attackerBonus = 0, targetBonus = 0) {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const attacker = await maneuverCheck(actor, attackerBonus);
+    const target = await maneuverCheck(targetActor, targetBonus);
+    if (attacker.total !== target.total) {
+      return {
+        attacker, target,
+        winner: attacker.total > target.total ? "attacker" : "target",
+        attempts: attempt + 1
+      };
+    }
+    if (attacker.modifier !== target.modifier) {
+      return {
+        attacker, target,
+        winner: attacker.modifier > target.modifier ? "attacker" : "target",
+        attempts: attempt + 1
+      };
+    }
+  }
+  return { attacker: null, target: null, winner: null, attempts: 10 };
+}
+
+function conditionText(states) {
+  const map = {
+    applied: "已施加", already: "已处于该状态", delegated: "已请求GM施加",
+    "no-gm": "没有在线GM，未施加", missing: "找不到角色", failed: "施加失败"
+  };
+  return map[states] ?? states;
+}
+
+async function applyCondition(actor, condition, active = true) {
+  if (!actor) return "missing";
+  if (actor.testUserPermission?.(game.user, "OWNER") || game.user?.isGM) {
+    const changed = await setCondition(actor, condition, active);
+    return changed ? "applied" : "already";
+  }
+  const gm = game.users?.activeGM;
+  if (!gm) return "no-gm";
+  if (gm.id === game.user?.id) {
+    const changed = await setCondition(actor, condition, active);
+    return changed ? "applied" : "already";
+  }
+  game.socket?.emit?.(`module.${MODULE_ID}`, {
+    type: "maneuverUpdate", action: "condition",
+    actorUuid: actor.uuid, condition, active
+  });
+  return "delegated";
+}
+
+async function applyItemHp(item, value) {
+  if (!item) return "missing";
+  if (item.testUserPermission?.(game.user, "OWNER") || game.user?.isGM) {
+    await item.update({ "system.hp.value": value });
+    return "applied";
+  }
+  const gm = game.users?.activeGM;
+  if (!gm) return "no-gm";
+  if (gm.id === game.user?.id) {
+    await item.update({ "system.hp.value": value });
+    return "applied";
+  }
+  game.socket?.emit?.(`module.${MODULE_ID}`, {
+    type: "maneuverUpdate", action: "itemHp",
+    itemUuid: item.uuid, value
+  });
+  return "delegated";
+}
+
+function heldWeapons(actor) {
+  return (actor?.items ?? []).filter(item =>
+    item.type === "weapon"
+    && item.system?.equipped
+    && !item.system?.melded
+    && !item.getFlag?.(MODULE_ID, "unselected"));
+}
+
+function pickHeldItem(actor) {
+  const weapons = heldWeapons(actor);
+  return weapons.sort((a, b) =>
+    (Number(b.system?.enh) || 0) - (Number(a.system?.enh) || 0)
+    || (Number(b.system?.bonus) || 0) - (Number(a.system?.bonus) || 0))[0] ?? null;
+}
+
+function attackerMeleeWeapon(actor) {
+  return (actor?.items ?? []).filter(item =>
+    item.type === "attack"
+    && item.system?.actionType === "mwak"
+    && item.system?.equipped !== false
+    && !item.getFlag?.(MODULE_ID, "unselected"))
+    .sort((a, b) =>
+      (Number(b.system?.enh) || 0) - (Number(a.system?.enh) || 0)
+      || (Number(b.system?.attackBonus) || 0) - (Number(a.system?.attackBonus) || 0))[0] ?? null;
+}
+
+async function rollWeaponDamage(actor, weapon) {
+  if (!weapon) return null;
+  const { ItemRolls } = await loadD35e();
+  const data = prepareItemRollData(actor, weapon);
+  await addCombatChanges(actor, weapon.type, data, weapon);
+  try {
+    const rolls = await new ItemRolls(weapon).rollDamage({
+      data, critical: false, primaryAttack: true, replacedEnh: Number(weapon.system?.enh) || 0
+    });
+    return {
+      total: (rolls ?? []).reduce((sum, entry) => sum + (Number(entry?.roll?.total) || 0), 0),
+      rolls
+    };
+  } catch (error) {
+    console.warn(`${MODULE_ID}: maneuver weapon damage failed`, error);
+    return null;
+  }
+}
+
+async function beginManeuver(actor, target, options, config) {
+  if (!actor) throw new Error(`缺少攻击者，无法进行${config.name}。`);
+  if (!actor.testUserPermission?.(game.user, "OWNER")) {
+    throw new Error(`需要该角色的所有者权限，才能进行${config.name}。`);
+  }
+  if (!target?.actor) throw new Error(`请先选中一个目标 Token，再使用${config.name}。`);
+  if (actor.uuid && target.actor.uuid === actor.uuid) {
+    throw new Error(`不能把角色自身作为${config.name}目标。`);
+  }
+  const targetActor = target.actor;
+  const attackerToken = options.attackerToken ?? actorToken(actor);
+  if (!attackerToken) {
+    return {
+      pending: true, stage: "token",
+      summary: `找不到攻击者的地图 Token；${config.name}需要双方 Token，流程未执行。请先选中己方 Token。`
+    };
+  }
+  if (config.inapplicable) {
+    const reason = config.inapplicable(targetActor, target);
+    if (reason) {
+      return { pending: true, stage: "target", summary: reason, targetActor };
+    }
+  }
+
+  const stages = { aoo: { performed: false }, touch: null, check: null };
+  if (config.improved) {
+    stages.aoo.skipped = `攻击者拥有${config.improvedName}，不引发目标借机攻击`;
+  } else if (incapacitated(targetActor)) {
+    stages.aoo.skipped = "目标不能行动，无法借机攻击";
+  } else {
+    const threat = threatens(target, attackerToken);
+    if (threat.value === null) {
+      return {
+        pending: true, stage: "aoo", stages, targetActor,
+        summary: `无法确认${target.name ?? targetActor.name}是否能借机攻击：${threat.reason}。流程未执行，请由DM核对地图。`
+      };
+    }
+    if (threat.value === false) {
+      stages.aoo.skipped = `目标不能威胁攻击者：${threat.reason}`;
+    } else {
+      const aoo = await rollOpportunityAttack(target, attackerToken, actor);
+      if (!aoo) {
+        return {
+          pending: true, stage: "aoo", stages, targetActor,
+          summary: `目标能威胁攻击者，但没有可用于借机攻击的近战攻击条目；请由DM手动结算借机攻击后再继续${config.name}。`
+        };
+      }
+      stages.aoo = aoo;
+      if (aoo.performed && aoo.hit === null) {
+        return {
+          pending: true, stage: "aoo", stages, targetActor,
+          summary: `目标${targetActor.name}的借机攻击已掷出，但缺少可比较的AC数据，流程未继续。`
+        };
+      }
+      if (aoo.performed && aoo.hit === true && aoo.damage > 0) {
+        await postOpportunityDamageMessage(aoo, actor, targetActor);
+        return {
+          success: false, stage: "aoo", stages, targetActor,
+          summary: `${config.name}失败：${target.name ?? targetActor.name}借机攻击命中（${aoo.total} 对 AC ${aoo.ac}），造成 ${aoo.damage} 点伤害。`
+        };
+      }
+    }
+  }
+
+  const skipNote = stages.aoo.skipped ? `借机攻击跳过（${stages.aoo.skipped}）；` : "";
+  const touch = await rollTouchAttack(actor, targetActor);
+  stages.touch = touch;
+  if (touch.hit === null) {
+    return {
+      pending: true, stage: "touch", stages, targetActor,
+      summary: "接触攻击已掷出，但攻击者或目标的接触AC数据不完整，流程未继续。"
+    };
+  }
+  if (!touch.hit) {
+    return {
+      success: false, stage: "touch", stages, targetActor,
+      summary: `${config.name}失败：${skipNote}近战接触攻击 ${touch.total} 未命中${target.name ?? targetActor.name}的接触AC ${touch.ac}。`
+    };
+  }
+
+  const opposed = await opposedManeuver(
+    actor, targetActor, config.bonus ?? 0, config.targetBonus ?? 0
+  );
+  stages.check = opposed;
+  if (!opposed.winner) {
+    return {
+      pending: true, stage: "check", stages, targetActor,
+      summary: `对抗检定总值与调整值均相同，多次重掷后仍未分出胜负，请由DM裁定${config.name}结果。`
+    };
+  }
+  return {
+    pending: false, stage: "check", stages, targetActor, touch, opposed,
+    skipNote,
+    success: opposed.winner === "attacker",
+    checkLine: `对抗检定 ${opposed.attacker.total} 对 ${opposed.target.total}（调整值 ${opposed.attacker.modifier} 对 ${opposed.target.modifier}${opposed.attempts > 1 ? `，平手后重掷 ${opposed.attempts - 1} 次` : ""}）`
+  };
+}
+
+export async function startTrip(actor, target, options = {}) {
+  const improved = hasImprovedTrip(actor);
+  const result = await beginManeuver(actor, target, options, {
+    name: "绊摔", improved, improvedName: "精通绊摔", bonus: improved ? 4 : 0
+  });
+  if (result.pending || !result.stages?.touch) return result;
+  if (!result.success) {
+    return {
+      ...result,
+      summary: `${result.skipNote}接触攻击命中（${result.touch.total} 对接触AC ${result.touch.ac}），但${result.checkLine}未成功，${result.targetActor.name}未被绊倒；若其仍能行动，可按规则立即反摔攻击者（由DM裁定）。`
+    };
+  }
+  const state = await applyCondition(result.targetActor, "prone", true);
+  return {
+    ...result,
+    state,
+    summary: `绊摔成功！${result.skipNote}接触攻击 ${result.touch.total} 对接触AC ${result.touch.ac}；${result.checkLine}。${result.targetActor.name}陷入俯卧状态（${conditionText(state)}）。`
+  };
+}
+
+export async function startDisarm(actor, target, options = {}) {
+  const improved = hasImprovedDisarm(actor);
+  const result = await beginManeuver(actor, target, options, {
+    name: "卸除武器", improved, improvedName: "精通卸除武器", bonus: improved ? 4 : 0,
+    inapplicable(targetActor) {
+      const item = pickHeldItem(targetActor);
+      if (!item) return `${targetActor.name}没有装备中的手持武器，无法卸除武器（天生武器与徒手攻击不能被卸除）。`;
+      return null;
+    }
+  });
+  if (result.pending || !result.stages?.touch) return result;
+  const item = pickHeldItem(result.targetActor);
+  if (!result.success) {
+    const counter = hasImprovedDisarm(result.targetActor)
+      ? "目标拥有精通卸除武器，可按规则立即反卸攻击者的武器（由DM裁定）。"
+      : "目标可按规则立即反卸攻击者的武器（由DM裁定）。";
+    return {
+      ...result,
+      itemName: item?.name ?? null,
+      summary: `${result.skipNote}接触攻击命中（${result.touch.total} 对接触AC ${result.touch.ac}），但${result.checkLine}未成功，${result.targetActor.name}的${item?.name ?? "武器"}未被卸除。${counter}`
+    };
+  }
+  return {
+    ...result,
+    itemName: item?.name ?? null,
+    summary: `卸除武器成功！${result.skipNote}接触攻击 ${result.touch.total} 对接触AC ${result.touch.ac}；${result.checkLine}。${result.targetActor.name}需丢弃或收起一件手持武器：${item?.name ?? "目标武器"}（物品栏未自动修改，请玩家/DM确认）。`
+  };
+}
+
+export async function startSunder(actor, target, options = {}) {
+  const improved = hasImprovedSunder(actor);
+  const result = await beginManeuver(actor, target, options, {
+    name: "击破武器", improved, improvedName: "精通击破武器", bonus: improved ? 4 : 0,
+    inapplicable(targetActor) {
+      const item = pickHeldItem(targetActor);
+      if (!item) return `${targetActor.name}没有装备中的可击破武器或物品。`;
+      return null;
+    }
+  });
+  if (result.pending || !result.stages?.touch) return result;
+  const item = pickHeldItem(result.targetActor);
+  if (!result.success) {
+    return {
+      ...result,
+      itemName: item?.name ?? null,
+      summary: `${result.skipNote}接触攻击命中（${result.touch.total} 对接触AC ${result.touch.ac}），但${result.checkLine}未成功，${result.targetActor.name}的${item?.name ?? "物品"}未受损。`
+    };
+  }
+
+  const weapon = attackerMeleeWeapon(actor);
+  const damage = await rollWeaponDamage(actor, weapon);
+  let itemNote = "未能掷出攻击者武器伤害，请手动结算物品伤害。";
+  let itemState = null;
+  if (damage && item) {
+    const hardness = Number(item.system?.hardness) || 0;
+    const before = Number(item.system?.hp?.value);
+    const afterHardness = Math.max(0, damage.total - hardness);
+    if (Number.isFinite(before)) {
+      const next = Math.max(0, before - afterHardness);
+      itemState = await applyItemHp(item, next);
+      itemNote = `武器伤害 ${damage.total}，扣除硬度 ${hardness} 后为 ${afterHardness}；${item.name} 生命值 ${before} → ${next}（${conditionText(itemState)}）`;
+    } else {
+      itemNote = `武器伤害 ${damage.total}，物品硬度 ${hardness}；该物品没有生命值数据，请手动结算。`;
+    }
+  }
+  return {
+    ...result,
+    itemName: item?.name ?? null,
+    weaponName: weapon?.name ?? null,
+    damageTotal: damage?.total ?? null,
+    itemState,
+    summary: `击破武器成功！${result.skipNote}接触攻击 ${result.touch.total} 对接触AC ${result.touch.ac}；${result.checkLine}。目标物品：${item?.name ?? "未知"}。${weapon ? `攻击武器：${weapon.name}；` : ""}${itemNote}。`
+  };
+}
+
+export function installManeuverAutomation() {
+  if (installed) return;
+  installed = true;
+  game.socket?.on?.(`module.${MODULE_ID}`, async payload => {
+    if (payload?.type !== "maneuverUpdate") return;
+    const gm = game.users?.activeGM;
+    if (!gm || gm.id !== game.user?.id) return;
+    try {
+      if (payload.action === "condition") {
+        const document = globalThis.fromUuid
+          ? await globalThis.fromUuid(payload.actorUuid)
+          : game.actors?.get?.(payload.actorUuid);
+        const actor = document?.documentName === "Actor" ? document : document?.actor;
+        if (actor) await setCondition(actor, payload.condition, payload.active !== false);
+      } else if (payload.action === "itemHp") {
+        const item = globalThis.fromUuid
+          ? await globalThis.fromUuid(payload.itemUuid)
+          : null;
+        if (item?.update) await item.update({ "system.hp.value": Number(payload.value) || 0 });
+      }
+    } catch (error) {
+      console.error(`${MODULE_ID}: maneuver update failed`, error);
+    }
+  });
+}
+
+export const maneuverRuleHelpers = {
+  hasImprovedTrip,
+  hasImprovedDisarm,
+  hasImprovedSunder,
+  trip: startTrip,
+  disarm: startDisarm,
+  sunder: startSunder
+};

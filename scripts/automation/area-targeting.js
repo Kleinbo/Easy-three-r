@@ -1,5 +1,7 @@
 import { MODULE_ID } from "../constants.js";
 
+export const AREA_TEMPLATE_AUTO_REMOVE_SETTING = "autoRemoveAreaTemplate";
+
 let d35eClasses = null;
 
 async function loadD35EClasses() {
@@ -51,16 +53,103 @@ function findCasterToken(actor) {
     tokens.find(token => token.actor?.id === actor?.id) ?? null;
 }
 
+function tokenCenter(token) {
+  if (token?.center) {
+    return { x: Number(token.center.x), y: Number(token.center.y) };
+  }
+  const doc = token?.document ?? token;
+  if (!doc) return null;
+  const dims = canvas?.dimensions ?? {};
+  const grid = Number(dims.size) || 100;
+  const x = Number(doc.x);
+  const y = Number(doc.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const width = (Number(doc.width) || 1) * grid;
+  const height = (Number(doc.height) || 1) * grid;
+  return { x: x + width / 2, y: y + height / 2 };
+}
+
+function angleDelta(a, b) {
+  return ((a - b + 540) % 360) - 180;
+}
+
+/**
+ * Geometric fallback for D35E's getTokensWithin(). The native implementation
+ * depends on a drawn placeable (id + shape) and on D35E's measureStyle setting,
+ * which is not ready immediately after a template document is created.
+ */
+export function tokensWithinTemplate(doc) {
+  if (!doc || !canvas?.scene) return [];
+  const dims = canvas.dimensions ?? {};
+  const gridDistance = Number(dims.distance) || 5;
+  const gridSize = Number(dims.size) || 100;
+  const pxPerUnit = gridSize / gridDistance;
+  const x = Number(doc.x);
+  const y = Number(doc.y);
+  const distance = (Number(doc.distance) || 0) * pxPerUnit;
+  const direction = Number(doc.direction) || 0;
+  const angle = Number(doc.angle) || 0;
+  const width = (Number(doc.width) || 0) * pxPerUnit;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || distance <= 0) return [];
+
+  const tokens = canvas.tokens?.placeables ?? [];
+  const inside = (point) => {
+    if (!point) return false;
+    const dx = point.x - x;
+    const dy = point.y - y;
+    const shape = doc.t;
+    if (shape === "circle") return Math.hypot(dx, dy) <= distance + 1;
+    if (shape === "cone") {
+      if (Math.hypot(dx, dy) > distance + 1) return false;
+      const pointAngle = Math.atan2(dy, dx) * 180 / Math.PI;
+      return Math.abs(angleDelta(pointAngle, direction)) <= angle / 2 + 0.01;
+    }
+    if (shape === "ray") {
+      const rad = direction * Math.PI / 180;
+      const along = dx * Math.cos(rad) + dy * Math.sin(rad);
+      const across = Math.abs(-dx * Math.sin(rad) + dy * Math.cos(rad));
+      return along >= -1 && along <= distance + 1 && across <= (width || 0) / 2 + 1;
+    }
+    if (shape === "rect") {
+      return Math.abs(dx) <= distance / 2 + 1 && Math.abs(dy) <= distance / 2 + 1;
+    }
+    return false;
+  };
+
+  return tokens.filter(token => inside(tokenCenter(token)));
+}
+
 async function collectTokens(doc, fallbackTemplate = null) {
   const placeable = doc?.object ?? canvas.templates?.get?.(doc?.id) ?? null;
   if (typeof placeable?.getTokensWithin === "function") {
-    return placeable.getTokensWithin();
+    const native = placeable.getTokensWithin();
+    if (native?.length) return native;
   }
   if (fallbackTemplate) {
     fallbackTemplate.document = doc;
-    return fallbackTemplate.getTokensWithin?.() ?? [];
+    const native = fallbackTemplate.getTokensWithin?.() ?? [];
+    if (native.length) return native;
   }
-  return [];
+  return tokensWithinTemplate(doc);
+}
+
+function autoRemoveEnabled() {
+  try {
+    return Boolean(game.settings.get(MODULE_ID, AREA_TEMPLATE_AUTO_REMOVE_SETTING));
+  } catch {
+    return false;
+  }
+}
+
+function scheduleTemplateRemoval(doc) {
+  if (!autoRemoveEnabled() || !doc?.id) return;
+  globalThis.setTimeout(async () => {
+    try {
+      if (canvas.scene?.id) await canvas.scene.deleteEmbeddedDocuments("MeasuredTemplate", [doc.id]);
+    } catch (error) {
+      console.warn(`${MODULE_ID}: 自动删除范围模板失败`, error);
+    }
+  }, 150);
 }
 
 async function setUserTargets(tokens) {
@@ -130,6 +219,7 @@ export async function prepareAreaSpellCast(actor, item, point) {
   if (!doc) throw new Error("范围模板放置失败。");
   const tokens = await collectTokens(doc, template);
   const targeted = await setUserTargets(tokens);
+  scheduleTemplateRemoval(doc);
   if (!targeted.length) ui.notifications?.info?.("Easy 3R：范围内没有可见目标。");
   return { doc, tokens: targeted };
 }
@@ -223,10 +313,20 @@ export async function installAreaTargeting() {
     const originalPlace = result.place;
     result.place = async function (...args) {
       const doc = await originalPlace.apply(this, args);
-      if (doc) await setUserTargets(await collectTokens(doc));
+      if (doc) {
+        await setUserTargets(await collectTokens(doc, this));
+        scheduleTemplateRemoval(doc);
+      }
       return doc;
     };
     return result;
+  };
+
+  const originalGetTokensWithin = AbilityTemplate.prototype.getTokensWithin;
+  AbilityTemplate.prototype.getTokensWithin = function (...args) {
+    const native = originalGetTokensWithin.apply(this, args);
+    if (native?.length) return native;
+    return tokensWithinTemplate(this.document);
   };
 
   Hooks.on("renderDialog", onRenderDialog);

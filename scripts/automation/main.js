@@ -37,12 +37,17 @@ import {
   hasImprovedGrapple, installGrappleAutomation
 } from "./grapple.js";
 import {
+  startTrip, startDisarm, startSunder, installManeuverAutomation, maneuverRuleHelpers
+} from "./maneuvers.js";
+import {
   installPointBlankShot, pointBlankShotHelpers
 } from "./point-blank-shot.js";
 import {
   installAreaDamageAutomation, areaDamageHelpers
 } from "./area-damage.js";
-import { installAreaTargeting } from "./area-targeting.js";
+import {
+  installAreaTargeting, AREA_TEMPLATE_AUTO_REMOVE_SETTING
+} from "./area-targeting.js";
 
 /**
  * Entry point for the 3R rule automation skeleton.
@@ -134,6 +139,14 @@ export const automationApi = {
     start: startGrapple,
     hasImprovedGrapple
   },
+  maneuvers: {
+    trip: startTrip,
+    disarm: startDisarm,
+    sunder: startSunder,
+    hasImprovedTrip: maneuverRuleHelpers.hasImprovedTrip,
+    hasImprovedDisarm: maneuverRuleHelpers.hasImprovedDisarm,
+    hasImprovedSunder: maneuverRuleHelpers.hasImprovedSunder
+  },
   pointBlankShot: pointBlankShotHelpers,
   areaDamage: areaDamageHelpers,
   movement: {
@@ -152,6 +165,14 @@ Hooks.once("init", () => {
     type: Object,
     default: {}
   });
+  game.settings.register(MODULE_ID, AREA_TEMPLATE_AUTO_REMOVE_SETTING, {
+    name: "范围法术模板自动移除",
+    hint: "Easy 3R 放置范围法术模板并收集目标后，自动移除该模板；关闭后模板会保留，需手动清理。",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true
+  });
 });
 
 Hooks.once("ready", () => {
@@ -163,6 +184,7 @@ Hooks.once("ready", () => {
   installCommonBuffCompatibility().catch(error => console.error(`${MODULE_ID}: common buff compatibility install failed`, error));
   installPointBlankShot().catch(error => console.error(`${MODULE_ID}: point blank shot install failed`, error));
   installGrappleAutomation();
+  installManeuverAutomation();
   installAreaDamageAutomation();
   installAreaTargeting().catch(error => console.error(`${MODULE_ID}: area targeting install failed`, error));
   // Skeleton only: keep bootstrap observable without installing world data.

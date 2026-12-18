@@ -73,7 +73,7 @@ export function sizeRank(actor) {
   return SIZE_ORDER.indexOf(size);
 }
 
-function prepareItemRollData(actor, item) {
+export function prepareItemRollData(actor, item) {
   const data = actor.getRollData();
   data.item = foundry.utils.mergeObject(
     foundry.utils.deepClone(item.system ?? {}),
@@ -87,7 +87,7 @@ function prepareItemRollData(actor, item) {
  * Add D35E's selected combat changes to a rollData object. Item attacks use the
  * item's helper; grapple checks use the actor's helper, matching D35E itself.
  */
-async function addCombatChanges(actor, attackType, rollData, item = null) {
+export async function addCombatChanges(actor, attackType, rollData, item = null) {
   const { ItemCombatChangesHelper } = await loadD35e();
   try {
     const all = ItemCombatChangesHelper.getAllSelectedCombatChangesForRoll(
@@ -122,7 +122,7 @@ function touchAttackItem(actor) {
   };
 }
 
-async function rollTouchAttack(actor, targetActor) {
+export async function rollTouchAttack(actor, targetActor) {
   const { ItemRolls } = await loadD35e();
   const item = touchAttackItem(actor);
   const data = prepareItemRollData(actor, item);

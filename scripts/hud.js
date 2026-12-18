@@ -10,6 +10,7 @@ import { setCondition } from "./automation/conditions.js";
 import { listPresets, applyPreset } from "./automation/presets.js";
 import { promptConcentration, rollConcentration } from "./automation/checks.js";
 import { startGrapple } from "./automation/grapple.js";
+import { startTrip, startDisarm, startSunder } from "./automation/maneuvers.js";
 import { isAreaSpell } from "./automation/area-targeting.js";
 
 const App = foundry.applications.api.HandlebarsApplicationMixin(foundry.applications.api.ApplicationV2);
@@ -623,15 +624,18 @@ export class ThreeRCombatHud extends App {
         this.refresh();
         return;
       }
-      if (entry.id === "grapple") {
+      const maneuver = {
+        grapple: startGrapple, trip: startTrip, disarm: startDisarm, sunder: startSunder
+      }[entry.id];
+      if (maneuver) {
         if (!owned(actor)) { ui.notifications.warn("你没有操纵这个角色的权限。"); return; }
         const targets = [...game.user.targets].filter(target => target?.actor && target.id !== token?.id);
         if (targets.length !== 1) {
-          ui.notifications.warn("请先选中一个目标，再使用擒抱检定。");
+          ui.notifications.warn(`请先选中一个目标，再使用${entry.name}。`);
           return;
         }
         try {
-          const result = await startGrapple(actor, targets[0], { attackerToken: token, event });
+          const result = await maneuver(actor, targets[0], { attackerToken: token, event });
           if (result.pending) {
             this.status = result.summary;
             ui.notifications.warn(result.summary);
