@@ -1,6 +1,9 @@
 import { MODULE_ID, ACTIONS } from "./state.js";
 import { owned, displayName } from "./model.js";
 import { applyCommonAction } from "./automation/common-actions.js";
+import {
+  isAreaSpell, prepareAreaSpellCast, armAreaSpellAutoCast, disarmAreaSpellAutoCast
+} from "./automation/area-targeting.js";
 
 const escape = value => String(value).replace(/[&<>"']/g, character =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
@@ -40,7 +43,7 @@ async function attackForWeapon(actor, weapon) {
 }
 
 /** Read native results, never replace rolls, resource checks, or action accounting. */
-export async function useNative(actor, token, itemId, event, reminderContext, common = null) {
+export async function useNative(actor, token, itemId, event, reminderContext, common = null, options = {}) {
   if (!owned(actor)) throw new Error("你没有操纵这个角色的权限。");
   let item = actor.items.get(itemId);
   if (!item) throw new Error("这个条目已经移除，请重新选择。");
@@ -109,10 +112,20 @@ export async function useNative(actor, token, itemId, event, reminderContext, co
   const before = Number(item.charges);
   let result;
   let rolled;
+  let autoCastHandle = null;
+  let castEvent = event;
   try {
-    result = await item.use({ ev: event, skipDialog: false });
+    if (options.areaPoint && isAreaSpell(item)) {
+      await prepareAreaSpellCast(actor, item, options.areaPoint);
+      autoCastHandle = armAreaSpellAutoCast(actor, item);
+      // A synthesised left click prevents Shift/right-button fast-forwarding
+      // from skipping the dialog and its native target extraction.
+      castEvent = { button: 0, shiftKey: false, preventDefault() {} };
+    }
+    result = await item.use({ ev: castEvent, skipDialog: false });
     if (result?.roll) rolled = await result.roll;
   } finally {
+    disarmAreaSpellAutoCast(autoCastHandle);
     Hooks.off("createChatMessage", hookId);
     Hooks.off("renderDialog", dialogHookId);
     dialogListeners.abort();

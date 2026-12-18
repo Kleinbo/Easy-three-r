@@ -42,6 +42,7 @@ import {
 import {
   installAreaDamageAutomation, areaDamageHelpers
 } from "./area-damage.js";
+import { installAreaTargeting } from "./area-targeting.js";
 
 /**
  * Entry point for the 3R rule automation skeleton.
@@ -163,6 +164,7 @@ Hooks.once("ready", () => {
   installPointBlankShot().catch(error => console.error(`${MODULE_ID}: point blank shot install failed`, error));
   installGrappleAutomation();
   installAreaDamageAutomation();
+  installAreaTargeting().catch(error => console.error(`${MODULE_ID}: area targeting install failed`, error));
   // Skeleton only: keep bootstrap observable without installing world data.
   console.info(`${MODULE_ID}: 3R automation skeleton ready.`);
 });

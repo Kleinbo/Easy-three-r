@@ -10,6 +10,7 @@ import { setCondition } from "./automation/conditions.js";
 import { listPresets, applyPreset } from "./automation/presets.js";
 import { promptConcentration, rollConcentration } from "./automation/checks.js";
 import { startGrapple } from "./automation/grapple.js";
+import { isAreaSpell } from "./automation/area-targeting.js";
 
 const App = foundry.applications.api.HandlebarsApplicationMixin(foundry.applications.api.ApplicationV2);
 
@@ -444,6 +445,7 @@ export class ThreeRCombatHud extends App {
   }
 
   updateDragPreview(clientX, clientY, token) {
+    const areaSpell = this.draggedAreaSpell();
     if (!this.actionDrag) return;
     const preview = this.ensureDragPreview();
     const end = token ? this.tokenScreenCenter(token) : null;
@@ -459,9 +461,11 @@ export class ThreeRCombatHud extends App {
     preview.ring.setAttribute("cy", String(target.y));
     preview.svg.style.display = "block";
     preview.label.style.display = "block";
-    preview.label.textContent = token
-      ? `松开确认：${token.name ?? token.actor?.name ?? "目标"}`
-      : "拖到 Token 上";
+    preview.label.textContent = areaSpell
+      ? (token ? `松开施法：范围法术覆盖 ${token.name ?? token.actor?.name ?? "目标"}` : "松开施法：范围法术落点")
+      : (token
+        ? `松开确认：${token.name ?? token.actor?.name ?? "目标"}`
+        : "拖到 Token 上");
     preview.label.style.left = `${clientX + 16}px`;
     preview.label.style.top = `${clientY + 16}px`;
   }
@@ -473,6 +477,11 @@ export class ThreeRCombatHud extends App {
       return;
     }
     if (!this.isPointOverCanvas(event.clientX, event.clientY)) {
+      this.hideDragPreview();
+      return;
+    }
+    const areaSpell = this.draggedAreaSpell();
+    if (!areaSpell && !this.tokenAtClientPoint(event.clientX, event.clientY)) {
       this.hideDragPreview();
       return;
     }
@@ -493,7 +502,7 @@ export class ThreeRCombatHud extends App {
       return;
     }
     const token = this.tokenAtClientPoint(event.clientX, event.clientY);
-    if (!token) {
+    if (!token && !this.draggedAreaSpell(payload)) {
       this.clearActionDrag();
       return;
     }
@@ -504,22 +513,42 @@ export class ThreeRCombatHud extends App {
     this.dropActionOnToken(payload, token, event).catch(reportError);
   }
 
+  draggedAreaSpell(payload = this.actionDrag?.payload) {
+    if (payload?.action !== "use" || !payload.itemId) return null;
+    const actor = this.currentChoice?.actor;
+    if (!actor || !owned(actor)) return null;
+    return isAreaSpell(actor.items.get(payload.itemId)) ? actor.items.get(payload.itemId) : null;
+  }
+
   async dropActionOnToken(payload, token, event) {
     const choice = this.selection().choice;
     if (!choice || choice.key !== this.currentChoice?.key || !owned(choice.actor)) {
       ui.notifications.warn("当前角色选择已变化，未执行拖放动作。");
       return;
     }
-    if (!token?.actor) {
-      ui.notifications.warn("该 Token 没有关联角色。");
-      return;
-    }
     if (this.busy) {
       ui.notifications.info("当前操作尚未结束，请先完成或关闭原生窗口。");
       return;
     }
-    if (payload.action === "use" && !choice.actor.items.get(payload.itemId)) {
+    const item = payload.action === "use" ? choice.actor.items.get(payload.itemId) : null;
+    if (payload.action === "use" && !item) {
       ui.notifications.warn("当前角色已没有该条目。");
+      return;
+    }
+    if (isAreaSpell(item)) {
+      const point = token?.center ?? this.canvasPointToWorld(event.clientX, event.clientY);
+      if (!point) {
+        ui.notifications.warn("无法确定范围法术的放置位置。");
+        return;
+      }
+      this.status = token
+        ? `正在以 ${token.name ?? token.actor?.name ?? "目标"} 为落点放置范围法术…`
+        : "正在放置范围法术模板…";
+      await this.handle(payload.action, { ...payload, areaPoint: { x: point.x, y: point.y } }, event);
+      return;
+    }
+    if (!token?.actor) {
+      ui.notifications.warn("该 Token 没有关联角色。");
       return;
     }
     await token.setTarget(true, {
@@ -702,7 +731,10 @@ export class ThreeRCombatHud extends App {
     this.status = "正在进行本次操作…";
     this.refresh();
     try {
-      const result = await useNative(actor, token, data.itemId, event, context, data.common);
+      const result = await useNative(
+        actor, token, data.itemId, event, context, data.common,
+        data.areaPoint ? { areaPoint: data.areaPoint } : undefined
+      );
       if(result.state==="performed"&&!result.hasChat)await postHudAction(actor,token,{label:result.label,kind:result.kind,context});
       if(result.state==="toggled")await postHudAction(actor,token,{label:`${result.active?"启用":"停用"}：${result.label}`,context});
       if (result.state === "performed" && this.store.context(actor, token).key !== context.key) {
