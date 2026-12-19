@@ -4,7 +4,7 @@ import { effectIsActive } from "./effects.js";
 // 3.5 SRD sneak attack: melee or ranged within 30 ft, target denied Dexterity
 // bonus or flanked, and not immune to precision damage.
 const key = item => item?.getFlag?.(MODULE_ID, "key") ?? item?.flags?.[MODULE_ID]?.key;
-const conditions = actor => actor?.system?.attributes?.conditions ?? {};
+export const conditions = actor => actor?.system?.attributes?.conditions ?? {};
 const attacks = new Set(["mwak", "rwak"]);
 const active = item => effectIsActive(item)
   && (!["weapon", "equipment"].includes(item.type) || item.system?.equipped && !item.system?.melded)
@@ -22,7 +22,7 @@ const classMatches = (item, tags, names) => tags.includes(item.system?.customTag
 const sneakKnown = actor => dice(actor) > 0 || actor?.items?.some(i =>
   (key(i) === "sneak-attack" && active(i))
   || (i.type === "class" && classMatches(i, ["rogue", "unchainedRogue"], [/rogue|盗贼|游荡者|游荡剑客/i]) && Number(i.system?.levels) > 0));
-const uncanny = actor => flag(actor, "uncannyDodge")
+export const uncanny = actor => flag(actor, "uncannyDodge")
   || ability(actor, "uncannyDodge", ["Uncanny Dodge", "直觉闪避"]);
 const improved = actor => flag(actor, "improvedUncannyDodge")
   || ability(actor, "improvedUncannyDodge", ["Improved Uncanny Dodge", "精通直觉闪避"]);
@@ -37,9 +37,19 @@ export function actorToken(actor, savedId) {
   const tokens = canvas.tokens?.placeables ?? [];
   if (savedId) return tokens.find(t => t.id === savedId && t.actor?.uuid === actor.uuid) ?? null;
   if (actor.token) return tokens.find(t => t.id === actor.token.id) ?? null;
-  const matching = tokens.filter(t => t.actor?.uuid === actor.uuid);
+  const matching = tokens.filter(t => t.actor?.uuid === actor.uuid || t.actor?.id === actor.id);
   const controlled = matching.filter(t => t.controlled);
-  return controlled.length === 1 ? controlled[0] : matching.length === 1 ? matching[0] : null;
+  if (controlled.length === 1) return controlled[0];
+  if (matching.length === 1) return matching[0];
+  if (!matching.length) {
+    // Unlinked NPC tokens carry synthetic actors. When a GM rolls from the
+    // prototype actor in the sidebar, fall back to a uniquely matching token.
+    const named = tokens.filter(t => t.actor?.name === actor.name);
+    const namedControlled = named.filter(t => t.controlled);
+    if (namedControlled.length === 1) return namedControlled[0];
+    if (named.length === 1) return named[0];
+  }
+  return null;
 }
 
 export function feetUnit() {
@@ -109,9 +119,9 @@ export function reach(item) {
   const declared = actor.system?.traits?.reach;
   // D35E often leaves reach empty on NPC attack items. 3R's default reach is
   // 5 ft.; treat a missing value as 5 ft. instead of making threat unknown.
-  const base = declared != null && String(declared).trim() !== ""
-    ? Number(declared)
-    : 5;
+  const text = declared == null ? "" : String(declared).trim();
+  const parsed = text.match(/^\d+(?:\.\d+)?/)?.[0];
+  const base = text === "" ? 5 : parsed != null ? Number(parsed) : NaN;
   if (base == null || !Number.isFinite(base)) return null;
   const extended = Boolean((weapon?.system?.properties ?? item.system?.originalWeaponProperties)?.rch);
   return { min: extended ? base : 0, max: extended ? base * 2 : base };
@@ -254,13 +264,16 @@ export function flank(source, target, item) {
   }
   const ownThreat = threatens(source, target, item);
   if (ownThreat.value !== true) return { value: ownThreat.value, reason: `攻击者：${ownThreat.reason}` };
-  const disposition = source.document?.disposition;
-  if (!disposition) return { value: null, reason: "中立Token的盟友关系待GM裁定" };
+  const disposition = Number(source.document?.disposition ?? 0);
+  const sameSide = value => {
+    const other = Number(value ?? 0);
+    return other === disposition || (other > 0 && disposition > 0) || (other < 0 && disposition < 0);
+  };
   let unknown = false;
   const failures = new Set();
   for (const ally of canvas.tokens.placeables) {
     if (ally.id === source.id || ally.id === target.id || !ally.actor
-      || ally.document?.disposition !== disposition) continue;
+      || !sameSide(ally.document?.disposition)) continue;
     if (!game.user.isGM && (!ally.isVisible || ally.document?.hidden)) continue;
     const positions = centers(source).some(p => centers(ally).some(q => opposite(p, q, target)));
     if (!positions) continue;
@@ -272,7 +285,11 @@ export function flank(source, target, item) {
   }
   return {
     value: unknown ? null : false,
-    reason: failures.size ? [...failures].join("；") : "没有站在目标相对边／角的同伴"
+    reason: failures.size
+      ? [...failures].join("；")
+      : disposition === 0
+        ? "中立Token没有站在目标相对边的同阵营同伴；夹击待GM确认"
+        : "没有站在目标相对边／角的同伴"
   };
 }
 
@@ -320,7 +337,7 @@ function detectsInvisible(observer, target) {
   return modes.length ? detectionVisibility(observer, target, ["seeInvisibility"]) : false;
 }
 
-function sight(source, target) {
+export function sight(source, target) {
   if (!clearLine(source, target)) return { value: false, reason: "墙壁阻挡视线" };
   if (blindsight(source, target)) return { value: true };
   if (conditions(source.actor).blind) return { value: false, reason: "攻击者目盲，不能看清要害" };
@@ -352,7 +369,7 @@ function firstTurn(target) {
     && combat.turns.indexOf(combatant) > combat.turn);
 }
 
-function deniedDex(source, target) {
+export function deniedDex(source, target) {
   const c = conditions(target.actor);
   if (["helpless", "paralyzed", "stunned", "unconscious", "pinned", "cowering"].some(k => c[k])
     || (c.blind && !blindsight(target, source))
@@ -536,9 +553,17 @@ function attackDialog(app, html) {
   attackForms.set(form, state);
   const box = form.querySelector('[name="flanking"]');
   if (!box) return;
+  let note = form.querySelector(".easy-three-r-flank-note");
+  if (!note) {
+    note = document.createElement("p");
+    note.className = "easy-three-r-flank-note";
+    note.style.cssText = "margin: 2px 0 6px; font-size: 12px; opacity: 0.85;";
+    (box.closest(".form-group") ?? box.parentElement)?.after?.(note);
+  }
   const refresh = () => {
-    const targetIds = form.querySelector('[name="target-ids"]')?.value.split(";").filter(Boolean)
-      ?? [...game.user.targets].map(t => t.id);
+    const rawTargets = form.querySelector('[name="target-ids"]')?.value ?? "";
+    const targetIds = rawTargets.trim() ? rawTargets.split(";").filter(Boolean)
+      : [...game.user.targets].map(t => t.id);
     let result;
     try {
       result = evaluateSneak(item, {
@@ -552,6 +577,7 @@ function attackDialog(app, html) {
     box.checked = Boolean(result.flanking);
     box.title = result.flankingReason
       ?? "自动判断夹击；可使用原有勾选指定本次夹击，偷袭仍检查其他条件";
+    note.textContent = `夹击判定：${result.flanking ? "已勾选" : "未勾选"}${result.flankingReason ? ` — ${result.flankingReason}` : ""}`;
   };
   form.addEventListener("change", event => {
     if (event.target === box) state.flanking = box.checked;
@@ -592,11 +618,11 @@ export async function installSneakRules() {
     const root = form?.[0] ?? form;
     const attackForm = root?.matches?.("form.attack-form") ? root : root?.querySelector?.("form.attack-form");
     const state = attackForms.get(attackForm);
-    const ids = root?.querySelector?.('[name="target-ids"]')?.value;
+    const rawIds = root?.querySelector?.('[name="target-ids"]')?.value ?? "";
     const copy = foundry.utils.deepClone(data);
     copy.threeRSneak = {
       sourceId: state?.sourceId ?? actorToken(actor)?.id,
-      targetIds: ids != null ? ids.split(";").filter(Boolean) : [...game.user.targets].map(t => t.id),
+      targetIds: rawIds.trim() ? rawIds.split(";").filter(Boolean) : [...game.user.targets].map(t => t.id),
       nonLethal: Boolean(root?.querySelector?.('[name="nonLethal"]')?.checked),
       mode: "auto",
       flanking: state ? state.flanking : root?.querySelector?.('[name="flanking"]')?.checked ? true : undefined

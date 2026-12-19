@@ -21,6 +21,9 @@ import {
   sneakRuleHelpers
 } from "./sneak-attack.js";
 import {
+  installTacticalRules, prepareTacticalAttack, finishTacticalAttack, tacticalConditions
+} from "./combat-conditions.js";
+import {
   installMovementOpportunities, opportunityState, hasCombatReflexes
 } from "./movement-opportunities.js";
 import {
@@ -117,6 +120,13 @@ export const automationApi = {
     damage: sneakDamage,
     finishAttack: finishSneakAttack
   },
+  tactical: {
+    supported: tacticalConditions.supported,
+    context: tacticalConditions.context,
+    prepareAttack: prepareTacticalAttack,
+    finishAttack: finishTacticalAttack,
+    adjustDefense: tacticalConditions.adjustDefense
+  },
   spells: {
     list: SPELL_EFFECTS,
     find: findSpellEffect,
@@ -180,6 +190,7 @@ Hooks.once("ready", () => {
   if (!isD35E()) return;
   installWeaponFinesseRules().catch(error => console.error(`${MODULE_ID}: weapon finesse install failed`, error));
   installSneakRules().catch(error => console.error(`${MODULE_ID}: sneak attack install failed`, error));
+  installTacticalRules().catch(error => console.error(`${MODULE_ID}: tactical conditions install failed`, error));
   installMovementOpportunities();
   installSpellAutomation().catch(error => console.error(`${MODULE_ID}: spell automation install failed`, error));
   installCommonBuffCompatibility().catch(error => console.error(`${MODULE_ID}: common buff compatibility install failed`, error));
