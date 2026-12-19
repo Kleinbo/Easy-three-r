@@ -141,11 +141,33 @@ function autoRemoveEnabled() {
   }
 }
 
-function scheduleTemplateRemoval(doc) {
+function persistentVisibilityArea(item) {
+  const name = String(item?.name ?? item?.system?.originalName ?? "");
+  return /darkness|fog cloud|obscuring mist|solid fog|sleet storm|acid fog|黑暗术|深幽黑暗术|云雾术|隐雾术|重雾术|雪风暴|酸雾术/i.test(name);
+}
+
+async function markPreparedTemplate(doc, item) {
+  if (!doc?.update || !item) return;
+  try {
+    await doc.update({
+      [`flags.${MODULE_ID}.preparedSpellUuid`]: item.uuid ?? item.id,
+      [`flags.${MODULE_ID}.preparedSpellName`]: item.name ?? ""
+    });
+  } catch (error) {
+    console.warn(`${MODULE_ID}: 标记已准备的范围模板失败`, error);
+  }
+}
+
+function scheduleTemplateRemoval(doc, item = null) {
   if (!autoRemoveEnabled() || !doc?.id) return;
+  if (persistentVisibilityArea(item)) return;
   globalThis.setTimeout(async () => {
     try {
-      if (canvas.scene?.id) await canvas.scene.deleteEmbeddedDocuments("MeasuredTemplate", [doc.id]);
+      if (!canvas.scene?.id) return;
+      const live = canvas.scene.templates?.get?.(doc.id)
+        ?? (canvas.scene.templates?.contents ?? []).find(template => template.id === doc.id);
+      if (live?.flags?.[MODULE_ID]?.persistentTemplate) return;
+      await canvas.scene.deleteEmbeddedDocuments("MeasuredTemplate", [doc.id]);
     } catch (error) {
       console.warn(`${MODULE_ID}: 自动删除范围模板失败`, error);
     }
@@ -217,9 +239,10 @@ export async function prepareAreaSpellCast(actor, item, point) {
     [template.document.toObject(false)]
   );
   if (!doc) throw new Error("范围模板放置失败。");
+  await markPreparedTemplate(doc, item);
   const tokens = await collectTokens(doc, template);
   const targeted = await setUserTargets(tokens);
-  scheduleTemplateRemoval(doc);
+  scheduleTemplateRemoval(doc, item);
   if (!targeted.length) ui.notifications?.info?.("Easy 3R：范围内没有可见目标。");
   return { doc, tokens: targeted };
 }
@@ -314,8 +337,9 @@ export async function installAreaTargeting() {
     result.place = async function (...args) {
       const doc = await originalPlace.apply(this, args);
       if (doc) {
+        await markPreparedTemplate(doc, sourceItem);
         await setUserTargets(await collectTokens(doc, this));
-        scheduleTemplateRemoval(doc);
+        scheduleTemplateRemoval(doc, sourceItem);
       }
       return doc;
     };

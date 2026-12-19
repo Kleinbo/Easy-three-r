@@ -92,7 +92,7 @@ export function effectDeadline(item) {
   return Number.isFinite(end) ? end : null;
 }
 
-export function effectIsActive(item, now = game.time.worldTime) {
+export function effectIsActive(item, now = Number(game?.time?.worldTime) || 0) {
   if (!["buff", "aura"].includes(item?.type)) return true;
   const deadline = effectDeadline(item);
   return Boolean(item.system?.active) && (deadline === null || deadline > now);

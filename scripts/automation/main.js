@@ -52,6 +52,9 @@ import {
   installAreaTargeting, AREA_TEMPLATE_AUTO_REMOVE_SETTING
 } from "./area-targeting.js";
 import { installFormulaCompatibility } from "./formula-compat.js";
+import {
+  installVisibilityAutomation, visibilityRuleHelpers, VISIBILITY_SPELLS
+} from "./visibility.js";
 
 /**
  * Entry point for the 3R rule automation skeleton.
@@ -136,6 +139,18 @@ export const automationApi = {
     spec: spellEffectSpec,
     apply: applySpellEffect
   },
+  visibility: {
+    list: VISIBILITY_SPELLS,
+    find: visibilityRuleHelpers.findSpell,
+    duration: visibilityRuleHelpers.duration,
+    apply: visibilityRuleHelpers.applyEffect,
+    hasDetection: visibilityRuleHelpers.hasDetection,
+    isOutlined: visibilityRuleHelpers.isOutlined,
+    sightObstruction: visibilityRuleHelpers.sightObstruction,
+    removeInvisibility: visibilityRuleHelpers.removeInvisibility,
+    activeAreas: visibilityRuleHelpers.activeAreas,
+    cleanupExpiredAreas: visibilityRuleHelpers.cleanupExpiredAreas
+  },
   concentration: {
     scenarios: CONCENTRATION_SCENARIOS,
     dc: concentrationDc,
@@ -192,7 +207,10 @@ Hooks.once("ready", () => {
   installSneakRules().catch(error => console.error(`${MODULE_ID}: sneak attack install failed`, error));
   installTacticalRules().catch(error => console.error(`${MODULE_ID}: tactical conditions install failed`, error));
   installMovementOpportunities();
-  installSpellAutomation().catch(error => console.error(`${MODULE_ID}: spell automation install failed`, error));
+  installSpellAutomation()
+    .catch(error => console.error(`${MODULE_ID}: spell automation install failed`, error))
+    .then(() => installVisibilityAutomation())
+    .catch(error => console.error(`${MODULE_ID}: visibility automation install failed`, error));
   installCommonBuffCompatibility().catch(error => console.error(`${MODULE_ID}: common buff compatibility install failed`, error));
   installPointBlankShot().catch(error => console.error(`${MODULE_ID}: point blank shot install failed`, error));
   installFormulaCompatibility().catch(error => console.error(`${MODULE_ID}: formula compatibility install failed`, error));

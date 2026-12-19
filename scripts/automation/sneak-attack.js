@@ -1,5 +1,6 @@
 import { MODULE_ID } from "../constants.js";
 import { effectIsActive } from "./effects.js";
+import { hasVisibilityDetection, isOutlined, visibilitySightObstruction } from "./visibility.js";
 
 // 3.5 SRD sneak attack: melee or ranged within 30 ft, target denied Dexterity
 // bonus or flanked, and not immune to precision damage.
@@ -330,6 +331,8 @@ function detectsInvisible(observer, target) {
   if (!clearLine(observer, target)) return false;
   const d = distance(observer, target);
   if (d == null) return false;
+  if (hasVisibilityDetection(observer.actor, "seeInvisibility")
+    || hasVisibilityDetection(observer.actor, "trueSeeing")) return true;
   const senses = observer.actor.system?.attributes?.senses ?? {};
   if ([senses.blindsight, senses.truesight].some(r => Number(r) > 0 && d <= Number(r))) return true;
   if (blindsight(observer, target)) return true;
@@ -341,7 +344,7 @@ export function sight(source, target) {
   if (!clearLine(source, target)) return { value: false, reason: "墙壁阻挡视线" };
   if (blindsight(source, target)) return { value: true };
   if (conditions(source.actor).blind) return { value: false, reason: "攻击者目盲，不能看清要害" };
-  if (conditions(target.actor).invisible) {
+  if (conditions(target.actor).invisible && !isOutlined(target.actor)) {
     const detection = detectsInvisible(source, target);
     if (detection !== true) {
       return {
@@ -350,10 +353,14 @@ export function sight(source, target) {
       };
     }
   }
-  if (!canvas.scene.tokenVision) return { value: true };
+  const area = visibilitySightObstruction(source, target);
+  if (area.blocked) return { value: false, reason: area.reason };
+  if (!canvas.scene.tokenVision) {
+    return { value: true, concealment: area.concealment, reason: area.reason };
+  }
   const visible = detectionVisibility(source, target, ["basicSight", "lightPerception", "seeInvisibility", "blindSight"]);
   return visible === true
-    ? { value: true }
+    ? { value: true, concealment: area.concealment, reason: area.reason }
     : visible === false
       ? { value: false, reason: "攻击者不能通过自身视野看清目标" }
       : { value: null, reason: "攻击Token视野或地图楼层未记录，能否看清待GM裁定" };
@@ -379,7 +386,7 @@ export function deniedDex(source, target) {
   if (!uncanny(target.actor) && (c.flatFooted || firstTurn(target))) {
     return "目标措手不及／尚未轮到首次行动";
   }
-  if (!uncanny(target.actor) && conditions(source.actor).invisible) {
+  if (!uncanny(target.actor) && conditions(source.actor).invisible && !isOutlined(source.actor)) {
     const detection = detectsInvisible(target, source);
     if (detection === null) return { pending: true, reason: "目标有识破隐形能力，但其视野未启用，待GM裁定" };
     if (detection === false) return "目标不能看见隐形攻击者";
@@ -468,6 +475,9 @@ export function evaluateSneak(item, context = {}) {
     }
     const visible = sight(source, target);
     if (visible.value !== true) return stop(visible.reason, visible.value === null);
+    if ((visible.concealment ?? 0) > 0) {
+      return stop(visible.reason || "目标处于隐蔽状态", false);
+    }
     const denial = deniedDex(source, target);
     if (denial?.pending && !result.flanking) return stop(denial.reason, true);
     if (typeof denial === "string" || result.flanking) {

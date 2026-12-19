@@ -1,5 +1,6 @@
 import { MODULE_ID } from "../constants.js";
 import { actorToken, conditions, sight, uncanny } from "./sneak-attack.js";
+import { isOutlined } from "./visibility.js";
 
 const ATTACK_TYPES = new Set(["mwak", "rwak", "msak", "rsak"]);
 const MELEE_TYPES = new Set(["mwak", "msak"]);
@@ -38,12 +39,12 @@ export function tacticalContext(item, { sourceId = null, targetIds = [], hasForm
   const source = actorToken(item.actor, sourceId);
   if (!source?.actor) return null;
   const sourceConditions = conditions(source.actor);
-  const sourceInvisible = Boolean(sourceConditions.invisible);
+  const sourceInvisible = Boolean(sourceConditions.invisible) && !isOutlined(source.actor);
   const sourceProne = Boolean(sourceConditions.prone);
   const targets = targetIds.map(tokenForId).filter(token => token?.actor);
   const targetContexts = targets.map(target => {
     const targetConditions = conditions(target.actor);
-    const targetInvisible = Boolean(targetConditions.invisible);
+    const targetInvisible = Boolean(targetConditions.invisible) && !isOutlined(target.actor);
     const sightToTarget = sight(source, target);
     const sightToAttacker = sight(target, source);
     const targetCannotSeeAttacker = sourceInvisible
