@@ -1,5 +1,6 @@
 import { rollNumber } from "./checks.js";
 import { escapeHtml, MODULE_ID } from "../constants.js";
+import { applyEvasionOutcome } from "./class-abilities.js";
 
 /**
  * D35E savings throw types that carry a damage outcome.
@@ -250,7 +251,8 @@ async function processAreaCard(message, parsed) {
       outcomes.push({ name, error: "豁免未完成" });
       continue;
     }
-    const outcome = saveOutcome({ type: saveType, rollTotal: roll.total, dc: dcValue });
+    const baseOutcome = saveOutcome({ type: saveType, rollTotal: roll.total, dc: dcValue });
+    const outcome = applyEvasionOutcome(actor, baseOutcome, saveType);
     let note = "";
     try {
       if (outcome.damage === "full" || outcome.damage === "half") {
@@ -258,9 +260,9 @@ async function processAreaCard(message, parsed) {
           half: outcome.applyHalf,
           attackerId: data.actor?.id ?? null
         });
-        note = outcome.damage === "half" ? "受到一半伤害" : "受到全额伤害";
+        note = outcome.note ?? (outcome.damage === "half" ? "受到一半伤害" : "受到全额伤害");
       } else if (outcome.damage === "none") {
-        note = "豁免成功，不受伤害";
+        note = outcome.note ?? "豁免成功，不受伤害";
       } else {
         note = "豁免成功（部分效果），伤害请 DM 手动处理";
       }

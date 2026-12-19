@@ -2,6 +2,10 @@ import { test, beforeEach } from "node:test";
 import a from "node:assert/strict";
 import * as T from "../scripts/automation/area-targeting.js";
 import { isBardicMusic, bardicMusicTargets, selectBardicMusicTargets } from "../scripts/automation/bard.js";
+import {
+  isAreaBuffSpell, areaBuffRadius, isHostileAreaBuff,
+  areaBuffTargets, selectAreaBuffTargets
+} from "../scripts/automation/area-buffs.js";
 import { installMovementOpportunities, OPPORTUNITY_AUTO_OPEN_MS } from "../scripts/automation/movement-opportunities.js";
 
 const hookHandlers = new Map();
@@ -233,4 +237,105 @@ test("借机·没有可点击按钮时不自动打开也不报错", async () => 
   render(message, { querySelectorAll: () => [button] });
   await tick();
   a.equal(button.click, undefined);
+});
+
+function areaBuffItem(name, { size = 50, action = "Create unique buff from D35E.commonbuffs on target", actionType = "special" } = {}) {
+  return {
+    type: "spell",
+    name,
+    hasTemplate: true,
+    system: {
+      actionType,
+      measureTemplate: { type: "circle", size },
+      specialActions: [{ name, action }]
+    }
+  };
+}
+
+test("范围增益法术·按模板与增益动作识别", () => {
+  a.equal(isAreaBuffSpell(areaBuffItem("祝福术Bless")), true);
+  a.equal(isAreaBuffSpell(areaBuffItem("灾祸术Bane", {
+    action: "Create unique 灾祸术Bane from D35E.commonbuffs on target"
+  })), true);
+  a.equal(isAreaBuffSpell(areaBuffItem("加速术Haste", { size: 15 })), true);
+  a.equal(isAreaBuffSpell(areaBuffItem("误导术Mislead", {
+    size: 5, action: "Condition set invisible to true on self"
+  })), false);
+  a.equal(isAreaBuffSpell(areaBuffItem("祝福术Bless", { actionType: "rsak" })), false);
+  a.equal(isAreaBuffSpell(areaBuffItem("祝福术Bless", { size: 0 })), false);
+  a.equal(isAreaBuffSpell({ type: "attack", name: "喷吐", hasTemplate: true }), false);
+  a.equal(isAreaBuffSpell(null), false);
+});
+
+test("范围增益法术·读取模板半径", () => {
+  a.equal(areaBuffRadius(areaBuffItem("祝福术Bless")), 50);
+  a.equal(areaBuffRadius(areaBuffItem("加速术Haste", { size: 15 })), 15);
+  a.equal(areaBuffRadius({ system: {} }), 0);
+});
+
+test("范围增益法术·祝福术自动选择 50 尺内友方并包含自身", async () => {
+  const caster = token(0, 1, { id: "caster", uuid: "caster-actor" });
+  const friend = token(500, 1, { id: "friend" });          // 25 尺
+  const nearEdge = token(900, 1, { id: "edge" });          // 45 尺
+  const far = token(1100, 1, { id: "far" });               // 55 尺
+  const enemy = token(200, -1, { id: "enemy" });
+  const neutral = token(300, 0, { id: "neutral" });
+  const hidden = token(300, 1, { id: "hidden", hidden: true });
+  const invisible = token(400, 1, { id: "invisible", visible: false });
+  globalThis.canvas.tokens.placeables = [caster, friend, nearEdge, far, enemy, neutral, hidden, invisible];
+  targets.add(enemy);
+
+  const result = await selectAreaBuffTargets(caster.actor, areaBuffItem("祝福术Bless"));
+  a.equal(result.radius, 50);
+  a.equal(result.hostile, false);
+  a.deepEqual(result.selected.map(t => t.id), ["caster", "friend", "edge"]);
+  a.deepEqual(Array.from(targets).map(t => t.id), ["caster", "friend", "edge"]);
+});
+
+test("范围增益法术·灾祸术自动选择 50 尺内敌人并排除自身与友方", async () => {
+  const caster = token(0, 1, { id: "caster", uuid: "caster-actor" });
+  const friend = token(500, 1, { id: "friend" });
+  const enemyNear = token(500, -1, { id: "enemy-near" });
+  const enemyFar = token(1100, -1, { id: "enemy-far" });
+  const neutral = token(300, 0, { id: "neutral" });
+  globalThis.canvas.tokens.placeables = [caster, friend, enemyNear, enemyFar, neutral];
+
+  const item = areaBuffItem("灾祸术Bane");
+  a.equal(isHostileAreaBuff(item), true);
+  const result = await selectAreaBuffTargets(caster.actor, item);
+  a.equal(result.hostile, true);
+  a.deepEqual(result.selected.map(t => t.id), ["enemy-near"]);
+});
+
+test("范围增益法术·非范围增益法术不改变现有目标", async () => {
+  const caster = token(0, 1, { id: "caster", uuid: "caster-actor" });
+  const friend = token(500, 1, { id: "friend" });
+  globalThis.canvas.tokens.placeables = [caster, friend];
+  targets.add(friend);
+  const result = await selectAreaBuffTargets(caster.actor, areaBuffItem("误导术Mislead", {
+    size: 5, action: "Condition set invisible to true on self"
+  }));
+  a.deepEqual(result.selected, []);
+  a.deepEqual(Array.from(targets).map(t => t.id), ["friend"]);
+});
+
+test("范围增益法术·未找到施法者 Token 时提示且不清空旧目标", async () => {
+  const friend = token(500, 1, { id: "friend" });
+  globalThis.canvas.tokens.placeables = [friend];
+  targets.add(friend);
+  let warned = false;
+  globalThis.ui.notifications.warn = () => { warned = true; };
+  const result = await selectAreaBuffTargets({ uuid: "missing", name: "cleric" }, areaBuffItem("祝福术Bless"));
+  a.equal(warned, true);
+  a.equal(result.caster, null);
+  a.deepEqual(Array.from(targets).map(t => t.id), ["friend"]);
+});
+
+test("范围增益法术·可用自定义半径", () => {
+  const caster = token(0, 1, { id: "caster", uuid: "caster-actor" });
+  const near = token(500, 1, { id: "near" });
+  const mid = token(900, 1, { id: "mid" });
+  globalThis.canvas.tokens.placeables = [caster, near, mid];
+  const { tokens } = areaBuffTargets(caster.actor, areaBuffItem("祝福术Bless"), { radius: 30 });
+  a.deepEqual(tokens.map(t => t.id), ["caster", "near"]);
 });

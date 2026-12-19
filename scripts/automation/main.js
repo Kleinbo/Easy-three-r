@@ -59,6 +59,9 @@ import {
   installBardAutomation, isBardicMusic, bardicMusicTargets,
   selectBardicMusicTargets, BARDIC_MUSIC_RADIUS
 } from "./bard.js";
+import {
+  installClassAbilities, classAbilityHelpers
+} from "./class-abilities.js";
 
 /**
  * Entry point for the 3R rule automation skeleton.
@@ -188,7 +191,8 @@ export const automationApi = {
     targets: bardicMusicTargets,
     select: selectBardicMusicTargets,
     radius: BARDIC_MUSIC_RADIUS
-  }
+  },
+  classAbilities: classAbilityHelpers
 };
 
 Hooks.once("init", () => {
@@ -229,6 +233,7 @@ Hooks.once("ready", () => {
   installAreaDamageAutomation();
   installAreaTargeting().catch(error => console.error(`${MODULE_ID}: area targeting install failed`, error));
   installBardAutomation().catch(error => console.error(`${MODULE_ID}: bard automation install failed`, error));
+  installClassAbilities().catch(error => console.error(`${MODULE_ID}: class abilities install failed`, error));
   // Skeleton only: keep bootstrap observable without installing world data.
   console.info(`${MODULE_ID}: 3R automation skeleton ready.`);
 });

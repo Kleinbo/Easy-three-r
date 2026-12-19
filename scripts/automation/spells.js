@@ -1,6 +1,7 @@
 import { delegation, requestSource, approve } from "./delegation.js";
 import { escapeHtml, MODULE_ID, ROUND_SECONDS } from "../constants.js";
 import { timedBuffData, replaceTimedBuff } from "./effects.js";
+import { isAreaBuffSpell, selectAreaBuffTargets } from "./area-buffs.js";
 
 const normalizeName = value => String(value ?? "").trim().toLowerCase()
   .normalize("NFKD").replace(/\([^)]*\)|（[^）]*）/g, "")
@@ -402,6 +403,13 @@ export async function installSpellAutomation() {
     const usedItem = options.replacementItem ?? this.item;
     const def = findSpellEffect(usedItem);
     const caster = actor ?? usedItem.actor;
+    if (caster && isAreaBuffSpell(usedItem)) {
+      try {
+        await selectAreaBuffTargets(caster, usedItem);
+      } catch (error) {
+        console.warn(`${MODULE_ID} 范围增益法术自动选目标失败`, error);
+      }
+    }
     const targetActors = [...(game.user?.targets ?? [])]
       .map(token => token?.actor).filter(Boolean);
     if (!def || !caster) return originalUseSpell.call(this, ev, options, actor);
