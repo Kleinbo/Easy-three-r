@@ -2,7 +2,7 @@
 
 面向 **D35E 系统 + 中文 3R 合集（`zzzzz_3r_chn`）** 的 Foundry VTT 单模块整合版：把战斗 HUD、世界时间轴和 3R 规则自动化放进同一个模块，统一使用 `easy-three-r` 模块 ID、模板、样式、计时与 API。
 
-当前版本：`0.1.1-test`（测试版）。
+当前版本：`0.1.2-test`（测试版）。
 
 ## 安装
 
@@ -32,7 +32,7 @@ https://gcore.jsdelivr.net/gh/Kleinbo/Easy-three-r@main/module.json
 2. 世界启用 `Easy 3R`，重载世界。
 3. 如曾使用旧模块 `three-r-combat-hud`、`d35e-world-timeline`、`samson-3r-automation`，建议停用并删除，避免重复 HUD、重复计时和旧规则触发。
 
-测试版压缩包：<https://github.com/Kleinbo/Easy-three-r/releases/download/v0.1.1-test/easy-three-r-v0.1.1-test.zip>
+测试版压缩包：<https://github.com/Kleinbo/Easy-three-r/releases/download/v0.1.2-test/easy-three-r-v0.1.2-test.zip>
 
 ### 迁移说明
 
@@ -115,6 +115,11 @@ https://gcore.jsdelivr.net/gh/Kleinbo/Easy-three-r@main/module.json
 - 模板内目标收集除 D35E 原生接口外，还提供基于圆形、锥形、射线和矩形模板与 Token 中心位置的几何回退，避免预览对象尚未绘制或 `measureStyle` 设置导致误报“没有可见目标”。矩形范围按落点居中、边长为模板距离的方形处理。
 - 世界设置「范围法术模板自动移除」默认开启：模板放置并完成目标收集后约 150 毫秒自动移除，避免绿色范围残留；关闭后模板会保留，需要手动删除。
 
+### 伤害公式兼容
+
+- 部分 D35E 与中文合集法术的伤害公式把函数调用直接当作骰子数量，例如 `min(15,(@cl))d6`，Foundry 掷骰解析器会报 `Expected ")" ... but "d" found`。模块在调用 D35E 伤害掷骰前自动规范为 `(min(15,(@cl)))d6`，不改写合集源数据，因此合集更新后仍会生效。
+- 已覆盖寒冰锥、闪电束、极冰射线、粉碎音波、枯萎术、圣光击、电爪、连环闪电、秩序之怒等使用 `min/max(...)dX` 写法的条目。
+
 ### GM 临时私设效果
 
 - `api.presets` 可按 ID 保存、列出、删除并施加带加值类型、描述和持续时间的临时效果。
@@ -178,6 +183,7 @@ scripts/
     spells.js             常见 3.5 增益法术自动施加临时 buff
     area-damage.js        范围伤害法术：自动掷豁免并按结果应用原生伤害
     area-targeting.js     范围法术：放置模板后自动选中范围目标，支持 HUD 拖拽施法
+    formula-compat.js     伤害公式兼容：修正缺少外层括号的 `min(...)dX` 等写法
 templates/                HUD 与时间轴模板
 styles/                   HUD 与时间轴样式
 docs/
@@ -198,7 +204,7 @@ HUD、时间轴与自动化彼此直接导入或调用同一个模块 `api`，�
 ## 开发与验证
 
 - 已做：文件级合并、旧模块 ID 引用清理、全部脚本的 Node 语法检查（含本版借机提示与原生攻击窗口接入）。
-- 已做：法术名称匹配、buff 数据构造/替换、偷袭与夹击判定、专注 DC 表、擒抱 CMD/检定、绊摔/卸除武器/击破武器流程与专长识别、范围模板几何选目标/自动移除、近程射击攻击/伤害/距离判定、战斗反射与借机次数读取的烟雾测试。
+- 已做：法术名称匹配、buff 数据构造/替换、偷袭与夹击判定、专注 DC 表、擒抱 CMD/检定、绊摔/卸除武器/击破武器流程与专长识别、范围模板几何选目标/自动移除、伤害公式规范化、近程射击攻击/伤害/距离判定、战斗反射与借机次数读取的烟雾测试。
 - 尚未做：Foundry 13/14 与 D35E 3.1+ 的实际运行测试。
 
 ## 许可

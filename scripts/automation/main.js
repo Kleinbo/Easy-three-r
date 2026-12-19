@@ -48,6 +48,7 @@ import {
 import {
   installAreaTargeting, AREA_TEMPLATE_AUTO_REMOVE_SETTING
 } from "./area-targeting.js";
+import { installFormulaCompatibility } from "./formula-compat.js";
 
 /**
  * Entry point for the 3R rule automation skeleton.
@@ -183,6 +184,7 @@ Hooks.once("ready", () => {
   installSpellAutomation().catch(error => console.error(`${MODULE_ID}: spell automation install failed`, error));
   installCommonBuffCompatibility().catch(error => console.error(`${MODULE_ID}: common buff compatibility install failed`, error));
   installPointBlankShot().catch(error => console.error(`${MODULE_ID}: point blank shot install failed`, error));
+  installFormulaCompatibility().catch(error => console.error(`${MODULE_ID}: formula compatibility install failed`, error));
   installGrappleAutomation();
   installManeuverAutomation();
   installAreaDamageAutomation();
