@@ -55,6 +55,10 @@ import { installFormulaCompatibility } from "./formula-compat.js";
 import {
   installVisibilityAutomation, visibilityRuleHelpers, VISIBILITY_SPELLS
 } from "./visibility.js";
+import {
+  installBardAutomation, isBardicMusic, bardicMusicTargets,
+  selectBardicMusicTargets, BARDIC_MUSIC_RADIUS
+} from "./bard.js";
 
 /**
  * Entry point for the 3R rule automation skeleton.
@@ -178,6 +182,12 @@ export const automationApi = {
   movement: {
     opportunityState,
     hasCombatReflexes
+  },
+  bard: {
+    isBardicMusic,
+    targets: bardicMusicTargets,
+    select: selectBardicMusicTargets,
+    radius: BARDIC_MUSIC_RADIUS
   }
 };
 
@@ -218,6 +228,7 @@ Hooks.once("ready", () => {
   installManeuverAutomation();
   installAreaDamageAutomation();
   installAreaTargeting().catch(error => console.error(`${MODULE_ID}: area targeting install failed`, error));
+  installBardAutomation().catch(error => console.error(`${MODULE_ID}: bard automation install failed`, error));
   // Skeleton only: keep bootstrap observable without installing world data.
   console.info(`${MODULE_ID}: 3R automation skeleton ready.`);
 });

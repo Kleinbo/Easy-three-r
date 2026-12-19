@@ -11,7 +11,7 @@ import { listPresets, applyPreset } from "./automation/presets.js";
 import { promptConcentration, rollConcentration } from "./automation/checks.js";
 import { startGrapple } from "./automation/grapple.js";
 import { startTrip, startDisarm, startSunder } from "./automation/maneuvers.js";
-import { isAreaSpell } from "./automation/area-targeting.js";
+import { isAreaAction } from "./automation/area-targeting.js";
 
 const App = foundry.applications.api.HandlebarsApplicationMixin(foundry.applications.api.ApplicationV2);
 
@@ -520,7 +520,7 @@ export class ThreeRCombatHud extends App {
     if (payload?.action !== "use" || !payload.itemId) return null;
     const actor = this.currentChoice?.actor;
     if (!actor || !owned(actor)) return null;
-    return isAreaSpell(actor.items.get(payload.itemId)) ? actor.items.get(payload.itemId) : null;
+    return isAreaAction(actor.items.get(payload.itemId)) ? actor.items.get(payload.itemId) : null;
   }
 
   async dropActionOnToken(payload, token, event) {
@@ -538,15 +538,15 @@ export class ThreeRCombatHud extends App {
       ui.notifications.warn("当前角色已没有该条目。");
       return;
     }
-    if (isAreaSpell(item)) {
+    if (isAreaAction(item)) {
       const point = token?.center ?? this.canvasPointToWorld(event.clientX, event.clientY);
       if (!point) {
-        ui.notifications.warn("无法确定范围法术的放置位置。");
+        ui.notifications.warn("无法确定范围动作的放置位置。");
         return;
       }
       this.status = token
-        ? `正在以 ${token.name ?? token.actor?.name ?? "目标"} 为落点放置范围法术…`
-        : "正在放置范围法术模板…";
+        ? `正在以 ${token.name ?? token.actor?.name ?? "目标"} 为落点放置范围动作…`
+        : "正在放置范围动作模板…";
       await this.handle(payload.action, { ...payload, areaPoint: { x: point.x, y: point.y } }, event);
       return;
     }

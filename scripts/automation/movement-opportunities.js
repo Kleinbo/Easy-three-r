@@ -5,6 +5,8 @@ import { threateningWeapons } from "./grapple.js";
 
 const notified = new Set();
 const confirming = new WeakSet();
+const autoOpened = new WeakSet();
+export const OPPORTUNITY_AUTO_OPEN_MS = 60_000;
 let round = null;
 const escape = text => String(text).replace(/[&<>"']/g, char =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
@@ -141,10 +143,30 @@ async function markOpportunityUse(actor, tokenId, beforeUsed) {
   });
 }
 
-function promptRecipients(actor) {
+function recipientUsers(actor) {
   const users = game.users?.filter?.(user => user.isGM
     || actor?.testUserPermission?.(user, "OWNER")) ?? [];
-  return users.map(user => user.id);
+  return users;
+}
+
+function promptRecipients(actor) {
+  return recipientUsers(actor).map(user => user.id);
+}
+
+/**
+ * Pick exactly one client to open the attack dialog automatically. Prefer an
+ * online player owner (that player is the one who should resolve their own
+ * attacker), then the active GM. The GM still sees the prompt if the owner is
+ * offline and can click it manually.
+ */
+function autoOpenRecipient(actor) {
+  const recipients = recipientUsers(actor);
+  const owner = recipients.find(user =>
+    !user.isGM && user.active !== false && actor?.testUserPermission?.(user, "OWNER"));
+  if (owner) return owner.id;
+  const gm = recipients.find(user => user.isGM && user.id === game.users?.activeGM?.id)
+    ?? recipients.find(user => user.isGM && user.active !== false);
+  return gm?.id ?? null;
 }
 
 async function notifyGm(content) {
@@ -169,7 +191,9 @@ async function postOpportunityPrompt(moverDocument, mover, enemy, weapons, point
     enemyTokenId: enemy.id,
     enemyName: enemy.name ?? enemyActor.name,
     triggerPoint: { x: point.x, y: point.y, elevation: Number(point.elevation) || 0 },
-    weapons: weapons.map(weapon => ({ id: weapon.id, name: weapon.name }))
+    weapons: weapons.map(weapon => ({ id: weapon.id, name: weapon.name })),
+    autoOpenFor: autoOpenRecipient(enemyActor),
+    autoOpenAt: Date.now()
   };
   const buttons = data.weapons.map(weapon =>
     `<button type="button" data-e3r-aoo-confirm data-e3r-aoo-weapon-id="${escape(weapon.id)}" title="打开 D35E 攻击窗口">`
@@ -189,6 +213,16 @@ async function postOpportunityPrompt(moverDocument, mover, enemy, weapons, point
 function promptData(message) {
   return message?.flags?.[MODULE_ID]?.aooPrompt
     ?? message?.getFlag?.(MODULE_ID, "aooPrompt");
+}
+
+function shouldAutoOpen(message, data) {
+  if (!data || data.used) return false;
+  if (!data.autoOpenFor || data.autoOpenFor !== game.user?.id) return false;
+  if (autoOpened.has(message)) return false;
+  const at = Number(data.autoOpenAt);
+  if (!Number.isFinite(at)) return false;
+  const age = Date.now() - at;
+  return age <= OPPORTUNITY_AUTO_OPEN_MS && age >= -OPPORTUNITY_AUTO_OPEN_MS;
 }
 
 function disablePromptButtons(root, used = false) {
@@ -290,6 +324,17 @@ function installPromptListener() {
           confirming.delete(message);
         }
       });
+    }
+    if (shouldAutoOpen(message, data)) {
+      const first = Array.from(buttons).find(button => !button.disabled);
+      if (first) {
+        autoOpened.add(message);
+        // Wait for Foundry to finish rendering the card before opening the
+        // native weapon dialog.
+        setTimeout(() => {
+          if (!confirming.has(message) && !promptData(message)?.used) first.click?.();
+        }, 0);
+      }
     }
   });
 }

@@ -18,10 +18,16 @@ async function loadD35EClasses() {
   return d35eClasses;
 }
 
-export function isAreaSpell(item) {
-  if (!item || item.type !== "spell" || !item.hasTemplate) return false;
+export function isAreaAction(item) {
+  if (!item || !item.hasTemplate) return false;
   // D35E fast-forwards "special" actions without a cast dialog or template placement.
   return String(item.system?.actionType ?? "") !== "special";
+}
+
+// Kept for callers written before area attacks (breath weapons etc.) were
+// covered. All template-bearing actions now share the same target selection.
+export function isAreaSpell(item) {
+  return isAreaAction(item);
 }
 
 function normalizeElement(value) {
@@ -47,13 +53,13 @@ function snapPoint(point) {
   return { x, y };
 }
 
-function findCasterToken(actor) {
+export function findCasterToken(actor) {
   const tokens = canvas.tokens?.placeables ?? [];
   return tokens.find(token => token.actor === actor) ??
     tokens.find(token => token.actor?.id === actor?.id) ?? null;
 }
 
-function tokenCenter(token) {
+export function tokenCenter(token) {
   if (token?.center) {
     return { x: Number(token.center.x), y: Number(token.center.y) };
   }
@@ -180,7 +186,7 @@ function scheduleTemplateRemoval(doc, item = null) {
   }, 150);
 }
 
-async function setUserTargets(tokens) {
+export async function setUserTargets(tokens) {
   const unique = [];
   const seen = new Set();
   for (const token of tokens) {
@@ -327,7 +333,7 @@ export async function installAreaTargeting() {
   ItemUse.prototype.rollAttack = async function (fullAttack, form, ...rest) {
     const formElement = normalizeElement(form);
     const measure = formElement?.querySelector?.("[name='measure-template']");
-    if (measure?.checked && isAreaSpell(this.item)) {
+    if (measure?.checked && isAreaAction(this.item)) {
       formElement.querySelector("[name='target-ids']")?.remove();
     }
     return originalRollAttack.call(this, fullAttack, form, ...rest);
@@ -341,7 +347,7 @@ export async function installAreaTargeting() {
     const template = this;
     const source = template.document?.item ?? template.item;
     const sourceItem = source?.item ?? source;
-    if (!isAreaSpell(sourceItem)) return result;
+    if (!isAreaAction(sourceItem)) return result;
     const originalPlace = result.place;
     result.place = async function (...args) {
       const doc = await originalPlace.apply(this, args);

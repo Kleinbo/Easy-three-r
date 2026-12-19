@@ -2,7 +2,7 @@ import { MODULE_ID, ACTIONS } from "./state.js";
 import { owned, displayName } from "./model.js";
 import { applyCommonAction } from "./automation/common-actions.js";
 import {
-  isAreaSpell, prepareAreaSpellCast, armAreaSpellAutoCast, disarmAreaSpellAutoCast
+  isAreaAction, prepareAreaSpellCast, armAreaSpellAutoCast, disarmAreaSpellAutoCast
 } from "./automation/area-targeting.js";
 
 const escape = value => String(value).replace(/[&<>"']/g, character =>
@@ -116,7 +116,7 @@ export async function useNative(actor, token, itemId, event, reminderContext, co
   let areaHook;
   let castEvent = event;
   try {
-    if (options.areaPoint && isAreaSpell(item)) {
+    if (options.areaPoint && isAreaAction(item)) {
       const { doc } = await prepareAreaSpellCast(actor, item, options.areaPoint);
       // The native dialog leaves measureId empty when the HUD already placed the template.
       areaHook = Hooks.on("preCreateChatMessage", message => {
