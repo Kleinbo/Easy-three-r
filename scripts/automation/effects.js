@@ -1,8 +1,5 @@
-import { MODULE_ID, ROUND_SECONDS } from "../constants.js";
+import { escapeHtml, MODULE_ID, ROUND_SECONDS } from "../constants.js";
 import { timer } from "../time.mjs";
-
-const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
 
 export const effectKey = item => item?.flags?.[MODULE_ID]?.key;
 

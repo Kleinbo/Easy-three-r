@@ -113,10 +113,20 @@ export async function useNative(actor, token, itemId, event, reminderContext, co
   let result;
   let rolled;
   let autoCastHandle = null;
+  let areaHook;
   let castEvent = event;
   try {
     if (options.areaPoint && isAreaSpell(item)) {
-      await prepareAreaSpellCast(actor, item, options.areaPoint);
+      const { doc } = await prepareAreaSpellCast(actor, item, options.areaPoint);
+      // The native dialog leaves measureId empty when the HUD already placed the template.
+      areaHook = Hooks.on("preCreateChatMessage", message => {
+        const flags = message.flags?.D35E;
+        const data = flags?.chatTemplateData;
+        if (!flags?.template?.endsWith("attack-roll.html") ||
+            data?.actor?.id !== actor.id || data?.item?.id !== item.id) return;
+        if (token && data.tokenId && data.tokenId.split(".").at(-1) !== token.id) return;
+        message.updateSource({ [`flags.${MODULE_ID}.areaTemplateId`]: doc.id });
+      });
       autoCastHandle = armAreaSpellAutoCast(actor, item);
       // A synthesised left click prevents Shift/right-button fast-forwarding
       // from skipping the dialog and its native target extraction.
@@ -125,7 +135,8 @@ export async function useNative(actor, token, itemId, event, reminderContext, co
     result = await item.use({ ev: castEvent, skipDialog: false });
     if (result?.roll) rolled = await result.roll;
   } finally {
-    disarmAreaSpellAutoCast(autoCastHandle);
+    if (areaHook != null) Hooks.off("preCreateChatMessage", areaHook);
+    if (autoCastHandle) disarmAreaSpellAutoCast(autoCastHandle);
     Hooks.off("createChatMessage", hookId);
     Hooks.off("renderDialog", dialogHookId);
     dialogListeners.abort();

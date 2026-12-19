@@ -48,8 +48,7 @@ function spellSeconds(item, actor, chatData) {
   const duration = durationFromSpell(item);
   const multiplier = SPELL_UNIT_SECONDS[duration?.units];
   if (!multiplier) return null; // Instant, permanent, special, see-text and calendar months/years need a human decision.
-  const formula = String(duration.value ?? "").trim();
-  if (!formula) return null;
+  const formula = String(duration.value).trim();
   const perLevel = /PerLevel$/.test(duration.units);
   const book = actor.system?.attributes?.spells?.spellbooks?.[item.system?.spellbook];
   const actualCL = Number(chatData.cl);
@@ -110,7 +109,7 @@ async function trackCastSpell(message) {
 }
 
 function isProcessingGM() {
-  return game.user.isGM && (!game.users.activeGM || game.users.activeGM.id === game.user.id);
+  return game.user.isGM && game.users.activeGM?.id === game.user.id;
 }
 
 function accessibleActors() {
@@ -129,8 +128,10 @@ function entries() {
   const result = [];
   const now = game.time.worldTime;
   for (const actor of accessibleActors()) {
+    const activeBuffs = new Set();
     for (const item of actor.items) {
       if (item.type !== "buff" || !item.system?.active) continue;
+      activeBuffs.add(item.uuid);
       const ownTimer = item.getFlag(MODULE_ID, "timer");
       const native = nativeBuffSeconds(item);
       const t = ownTimer ?? null;
@@ -142,6 +143,8 @@ function entries() {
       const ownTimer = effect.getFlag(MODULE_ID, "timer");
       const native = nativeEffectTimer(effect);
       const t = ownTimer ?? native;
+      // D35E creates a linked ActiveEffect for a buff. Only list it separately if it has a timer.
+      if (!t && activeBuffs.has(effect.origin)) continue;
       result.push({ actor, doc: effect, kind: "effect", timer: t, native: null,
         note: effect.getFlag(MODULE_ID, "autoSpell") ? "系统法术时长 · 仅计时" :
           ownTimer ? "世界时间" : native ? "Active Effect 时长" : "未设置时长" });

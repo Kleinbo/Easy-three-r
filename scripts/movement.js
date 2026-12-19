@@ -22,9 +22,12 @@ async function save(document, next) {
     return document.setFlag(MODULE_ID, "movement", next).then(() => true);
   });
   queues.set(document.uuid, write);
-  try { return await write; }
-  catch (error) { if (live.get(document.uuid) === next) live.delete(document.uuid); throw error; }
-  finally { if (queues.get(document.uuid) === write) queues.delete(document.uuid); }
+  return write.catch(error => {
+    if (live.get(document.uuid) === next) live.delete(document.uuid);
+    throw error;
+  }).finally(() => {
+    if (queues.get(document.uuid) === write) queues.delete(document.uuid);
+  });
 }
 export function movementState(token) {
   if (!token) return { mode: "normal", distance: 0, cost: 0, stepLeft: 0, normalLeft: 0, units: "尺" };
@@ -80,7 +83,7 @@ export function installMovement(refresh) {
     if (!change.flags?.[MODULE_ID]?.movement && !Object.keys(change).some(key => key === prefix || key.startsWith(`${prefix}.`))) return;
     const incoming = document.getFlag(MODULE_ID, "movement");
     const cached = live.get(document.uuid);
-    if (incoming && (!cached || incoming.turn === cached.turn && (incoming.revision ?? 0) >= (cached.revision ?? 0))) live.delete(document.uuid);
+    if (incoming && (!cached || incoming.turn === cached.turn && (incoming.revision ?? 0) >= cached.revision)) live.delete(document.uuid);
   });
   Hooks.on("updateCombat", refresh);
   Hooks.on("deleteCombat", () => { live.clear(); refresh(); });

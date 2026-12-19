@@ -1,7 +1,24 @@
-import { MODULE_ID } from "../constants.js";
+import { damageRollTotal, rollNumber } from "./checks.js";
+import { delegation, requestSource, approve } from "./delegation.js";
+import { escapeHtml, MODULE_ID } from "../constants.js";
 import { effectIsActive } from "./effects.js";
 import { setCondition } from "./conditions.js";
-import { actorToken,armed,incapacitated,threatens } from "./sneak-attack.js";
+import { actorToken, armed, clearLine, distance, incapacitated, reach, threatens } from "./sneak-attack.js";
+
+// The defender's ability to make an opportunity attack is independent of the
+// attacker's reach. Check the latter before rolling or spending any actions.
+export function checkManeuverRange(source, target, weapon) {
+  const d = distance(source, target);
+  const limits = reach({ actor: source.actor, system: weapon?.system });
+  let reason;
+  if (d == null || !limits) reason = "无法确认距离或触及，请检查地图单位、高差和角色触及";
+  else if (d <= limits.min || d > limits.max + 1e-6) {
+    reason = `目标距离${Number(d.toFixed(2))}尺，不在攻击者的近战触及范围内（大于${limits.min}尺，至多${limits.max}尺）`;
+  } else if (!clearLine(source, target) || !clearLine(source, target, "move")) {
+    reason = "墙壁阻挡视线或攻击路径";
+  } else return null;
+  return { success: null, pending: true, stage: "range", summary: reason + "，未自动结算，请由 DM 核对。" };
+}
 
 /**
  * 3R grapple flow.
@@ -30,12 +47,6 @@ async function loadD35e() {
   ]);
   d35e = { ItemRolls, Roll35e, ItemCombatChangesHelper, ActorDamageHelper };
   return d35e;
-}
-
-function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, char => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  }[char]));
 }
 
 function featLabel(item) {
@@ -128,8 +139,8 @@ export async function rollTouchAttack(actor, targetActor) {
   const data = prepareItemRollData(actor, item);
   await addCombatChanges(actor, "attack", data);
   const roll = await new ItemRolls(item).rollAttack({ data, primaryAttack: true });
-  const total = Number(roll?.total);
-  const ac = Number(targetActor?.system?.attributes?.ac?.touch?.total);
+  const total = rollNumber(roll?.total);
+  const ac = rollNumber(targetActor?.system?.attributes?.ac?.touch?.total);
   return {
     roll,
     total: Number.isFinite(total) ? total : null,
@@ -166,19 +177,19 @@ export async function rollOpportunityAttack(targetToken, attackerToken, attacker
   const attackRoll = await new ItemRolls(weapon).rollAttack({
     data, primaryAttack: true, replacedEnh: enh
   });
-  const total = Number(attackRoll?.total);
-  const ac = Number(attackerActor?.system?.attributes?.ac?.normal?.total);
+  const total = rollNumber(attackRoll?.total);
+  const ac = rollNumber(attackerActor?.system?.attributes?.ac?.normal?.total);
   const hit = Number.isFinite(total) && Number.isFinite(ac) ? total >= ac : null;
-  let damage = 0;
+  let damage = null;
   let damageEntries = [];
   if (hit === true) {
     try {
       const damageRolls = await new ItemRolls(weapon).rollDamage({
         data, critical: false, primaryAttack: true, replacedEnh: enh
       });
-      damage = (damageRolls ?? []).reduce((sum, entry) => sum + (Number(entry?.roll?.total) || 0), 0);
-      damageEntries = (damageRolls ?? []).map(entry => ({
-        roll: { total: Number(entry?.roll?.total) || 0 },
+      damage = damageRollTotal(damageRolls);
+      damageEntries = damage === null ? [] : damageRolls.map(entry => ({
+        roll: { total: Number(entry.roll.total) },
         damageType: entry?.damageType,
         damageTypeUid: entry?.damageTypeUid,
         source: entry?.source
@@ -193,7 +204,8 @@ export async function rollOpportunityAttack(targetToken, attackerToken, attacker
     total: Number.isFinite(total) ? total : null,
     ac: Number.isFinite(ac) ? ac : null,
     hit,
-    damage,
+    damage: damage ?? 0,
+    damageIncomplete: hit === true && damage === null,
     damageEntries,
     enh,
     attackRoll
@@ -201,11 +213,11 @@ export async function rollOpportunityAttack(targetToken, attackerToken, attacker
 }
 
 export async function postOpportunityDamageMessage(aoo, actor, sourceActor) {
-  if (!aoo || aoo.hit !== true || !(aoo.damage > 0)) return null;
+  if (!aoo || aoo.hit !== true || !Number.isFinite(Number(aoo.damage)) || !(aoo.damage > 0)) return null;
   const data = {
     actorUuid: actor.uuid,
     actorId: actor.id,
-    damage: Number(aoo.damage) || 0,
+    damage: Number(aoo.damage),
     damageEntries: aoo.damageEntries ?? [],
     enh: Number(aoo.enh) || 0,
     total: Number(aoo.total) || null,
@@ -242,28 +254,34 @@ export async function applyGrappleOpportunityDamage(actor, data) {
   if (!game.user?.isGM && !actor.testUserPermission?.(game.user, "OWNER")) {
     throw new Error("需要该角色的所有者权限，才能应用伤害。");
   }
+  const hp = actor.system?.attributes?.hp;
+  if (!Number.isFinite(hp?.value) || !Number.isFinite(hp.max)) {
+    throw new Error("角色生命值或上限无效，未应用借机伤害。");
+  }
+  let value = rollNumber(data?.damage);
+  let poolUpdates;
   const { ActorDamageHelper } = await loadD35e();
-  let value = Number(data?.damage) || 0;
   let nonLethalDamage = 0;
   if (Array.isArray(data?.damageEntries) && data.damageEntries.length
     && typeof ActorDamageHelper?.calculateDamageToActor === "function") {
     const calculated = ActorDamageHelper.calculateDamageToActor(
       actor, data.damageEntries, {}, {}, Number(data.enh) || 0, false, false, false, false
     );
-    value = Number(calculated?.damage) || 0;
-    nonLethalDamage = Number(calculated?.nonLethalDamage) || 0;
-    if (calculated?.damagePoolPossibleReductionsUpdate?.length
-      && typeof actor.updateDamageReductionPoolItems === "function") {
-      await actor.updateDamageReductionPoolItems(calculated.damagePoolPossibleReductionsUpdate);
-    }
+    value = rollNumber(calculated?.damage);
+    nonLethalDamage = rollNumber(calculated?.nonLethalDamage ?? 0);
+    poolUpdates = calculated?.damagePoolPossibleReductionsUpdate;
   }
-  const hp = actor.system?.attributes?.hp ?? {};
+  if (!Number.isFinite(value) || !Number.isFinite(nonLethalDamage)) {
+    throw new Error("借机伤害无效，未修改生命值。");
+  }
+  if (poolUpdates?.length && typeof actor.updateDamageReductionPoolItems === "function") {
+    await actor.updateDamageReductionPoolItems(poolUpdates);
+  }
   const temp = Number(hp.temp) || 0;
   const existingNonLethal = Number(hp.nonlethal) || 0;
   const absorbed = value > 0 ? Math.min(temp, value) : 0;
   const nonLethalHeal = value < 0 ? value : 0;
-  const max = Number(hp.max) || 0;
-  const nextValue = Math.min(max, Math.max(-100, (Number(hp.value) || 0) - (value - absorbed)));
+  const nextValue = Math.min(hp.max, Math.max(-100, hp.value - (value - absorbed)));
   await actor.update({
     "system.attributes.hp.nonlethal": Math.max(existingNonLethal + nonLethalDamage + nonLethalHeal, 0),
     "system.attributes.hp.temp": temp - absorbed,
@@ -286,7 +304,7 @@ async function grappleCheck(actor) {
   ).roll();
   return {
     roll,
-    total: Number(roll?.total),
+    total: rollNumber(roll?.total),
     modifier: base + feat
   };
 }
@@ -299,6 +317,9 @@ async function opposedGrappleCheck(actor, targetActor) {
   for (let attempt = 0; attempt < 10; attempt += 1) {
     const attacker = await grappleCheck(actor);
     const target = await grappleCheck(targetActor);
+    if (!Number.isFinite(attacker.total) || !Number.isFinite(target.total)) {
+      return { attacker, target, winner: null, attempts: attempt + 1, invalid: true };
+    }
     if (attacker.total !== target.total) {
       return { attacker, target, winner: attacker.total > target.total ? "attacker" : "target", attempts: attempt + 1 };
     }
@@ -309,20 +330,15 @@ async function opposedGrappleCheck(actor, targetActor) {
   return { attacker: null, target: null, winner: null, attempts: 10 };
 }
 
-async function applyGrappled(actor, active = true) {
-  if (!actor) return "missing";
+async function applyGrappled(actor, active = true, source) {
   if (actor.testUserPermission?.(game.user, "OWNER")) {
     const changed = await setCondition(actor, "grappled", active);
     return changed ? "applied" : "already";
   }
   const gm = game.users?.activeGM;
-  if (!gm) return "no-gm";
-  if (gm.id === game.user?.id) {
-    const changed = await setCondition(actor, "grappled", active);
-    return changed ? "applied" : "already";
-  }
+  if (!gm || gm.id === game.user?.id) return "no-gm";
   game.socket?.emit?.(`module.${MODULE_ID}`, {
-    type: "grappleCondition", actorUuid: actor.uuid, active
+    ...delegation(source), type: "grappleCondition", actorUuid: actor.uuid, active
   });
   return "delegated";
 }
@@ -332,7 +348,7 @@ function conditionText(states) {
     applied: "已施加", already: "已处于擒抱状态", delegated: "已请求GM施加",
     "no-gm": "没有在线GM，未施加", missing: "找不到角色", failed: "施加失败"
   };
-  return `攻击者：${map[states.attacker] ?? states.attacker}；目标：${map[states.target] ?? states.target}`;
+  return `攻击者：${map[states.attacker]}；目标：${map[states.target]}`;
 }
 
 /**
@@ -355,6 +371,8 @@ export async function startGrapple(actor, target, options = {}) {
     };
   }
 
+  const blocked = checkManeuverRange(attackerToken, target);
+  if (blocked) return blocked;
   const stages = { aoo: { performed: false }, touch: null, check: null, conditions: null };
 
   // Step 1: target's opportunity attack. Improved Grapple suppresses it.
@@ -381,10 +399,10 @@ export async function startGrapple(actor, target, options = {}) {
         };
       }
       stages.aoo = aoo;
-      if (aoo.performed && aoo.hit === null) {
+      if (aoo.hit === null || aoo.damageIncomplete) {
         return {
           success: null, pending: true, stage: "aoo", stages,
-          summary: `目标${targetActor.name}的借机攻击已掷出，但缺少可比较的AC数据，流程未继续。`
+          summary: `目标${targetActor.name}的借机攻击已掷出，但检定、AC 或伤害数据不完整，流程未继续。`
         };
       }
       if (aoo.performed && aoo.hit === true && aoo.damage > 0) {
@@ -427,6 +445,10 @@ export async function startGrapple(actor, target, options = {}) {
   // Step 3b: opposed grapple checks.
   const opposed = await opposedGrappleCheck(actor, targetActor);
   stages.check = opposed;
+  if (opposed.invalid) {
+    return { success: null, pending: true, stage: "check", stages,
+      summary: "对抗检定未取得有效结果，请由 DM 核对。" };
+  }
   if (!opposed.winner) {
     return {
       success: null, pending: true, stage: "check", stages,
@@ -442,8 +464,8 @@ export async function startGrapple(actor, target, options = {}) {
 
   // Step 4: both participants are grappling. Target updates may require the GM.
   const states = {
-    attacker: await applyGrappled(actor, true),
-    target: await applyGrappled(targetActor, true)
+    attacker: await applyGrappled(actor, true, actor),
+    target: await applyGrappled(targetActor, true, actor)
   };
   stages.conditions = states;
   const checkLine = `对抗擒抱检定 ${opposed.attacker.total} 对 ${opposed.target.total}（调整值 ${opposed.attacker.modifier} 对 ${opposed.target.modifier}${opposed.attempts > 1 ? `，平手后重掷 ${opposed.attempts - 1} 次` : ""}）`;
@@ -480,7 +502,7 @@ export async function rollGrappleAction(actor, target, options = {}) {
   const dc = grappleDcFromActor(target.actor);
   if (!Number.isFinite(dc)) throw new Error("目标没有有效的 CMD 或 CMB 数据，无法确定擒抱 DC。");
   const roll = await actor.rollGrapple(dc, options);
-  const total = Number(roll?.total);
+  const total = rollNumber(roll?.total);
   return {
     dc,
     modifier: grappleModifier(actor),
@@ -497,14 +519,14 @@ export function installGrappleAutomation() {
   installed = true;
   game.socket?.on?.(`module.${MODULE_ID}`, async payload => {
     if (payload?.type !== "grappleCondition") return;
-    const gm = game.users?.activeGM;
-    if (!gm || gm.id !== game.user?.id) return;
     try {
-      const document = globalThis.fromUuid
-        ? await globalThis.fromUuid(payload.actorUuid)
-        : game.actors?.get?.(payload.actorUuid);
-      const actor = document?.documentName === "Actor" ? document : document?.actor;
-      if (actor) await setCondition(actor, "grappled", payload.active !== false);
+      const source = await requestSource(payload);
+      if (!source) return;
+      if (payload.active !== true) return;
+      const actor = await fromUuid(payload.actorUuid);
+      if (actor?.documentName === "Actor" && await approve(payload, source, `使 ${actor.name} 进入擒抱`)) {
+        await setCondition(actor, "grappled", true);
+      }
     } catch (error) {
       console.error(`${MODULE_ID}: grapple condition update failed`, error);
     }

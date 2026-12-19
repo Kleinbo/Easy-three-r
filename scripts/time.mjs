@@ -41,10 +41,10 @@ export function clockLabel(worldTime, calendar) {
     const c = calendar?.timeToComponents?.(worldTime);
     if (c) {
       const month = game.i18n.localize(calendar.months?.values?.[c.month]?.name ?? `${Number(c.month) + 1}月`);
-      const day = Number(c.dayOfMonth) + 1;
+      const day = Number(c.dayOfMonth ?? 0) + 1;
       const hh = String(c.hour ?? 0).padStart(2, "0");
       const mm = String(c.minute ?? 0).padStart(2, "0");
-      return `${Number(c.year) + 1}年 ${month} ${day}日 ${hh}:${mm}`;
+      return `${Number(c.year ?? 0) + 1}年 ${month} ${day}日 ${hh}:${mm}`;
     }
   } catch (_) { /* Calendar is optional. */ }
   return `世界秒数 ${Math.floor(worldTime)}`;

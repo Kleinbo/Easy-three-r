@@ -1,9 +1,11 @@
+import { damageRollTotal, rollNumber } from "./checks.js";
+import { delegation, requestSource, approve } from "./delegation.js";
 import { MODULE_ID } from "../constants.js";
 import { setCondition } from "./conditions.js";
 import { effectIsActive } from "./effects.js";
 import { actorToken, incapacitated, threatens } from "./sneak-attack.js";
 import {
-  addCombatChanges, postOpportunityDamageMessage,
+  addCombatChanges, checkManeuverRange, postOpportunityDamageMessage,
   prepareItemRollData, rollOpportunityAttack, rollTouchAttack
 } from "./grapple.js";
 
@@ -70,7 +72,7 @@ async function maneuverCheck(actor, bonus = 0) {
   const roll = await new Roll35e("1d20 + @e3rManeuverModifier + @e3rManeuverBonus", data).roll();
   return {
     roll,
-    total: Number(roll?.total),
+    total: rollNumber(roll?.total),
     modifier: base + (Number(bonus) || 0)
   };
 }
@@ -79,6 +81,9 @@ async function opposedManeuver(actor, targetActor, attackerBonus = 0, targetBonu
   for (let attempt = 0; attempt < 10; attempt += 1) {
     const attacker = await maneuverCheck(actor, attackerBonus);
     const target = await maneuverCheck(targetActor, targetBonus);
+    if (!Number.isFinite(attacker.total) || !Number.isFinite(target.total)) {
+      return { attacker, target, winner: null, attempts: attempt + 1, invalid: true };
+    }
     if (attacker.total !== target.total) {
       return {
         attacker, target,
@@ -102,42 +107,32 @@ function conditionText(states) {
     applied: "已施加", already: "已处于该状态", delegated: "已请求GM施加",
     "no-gm": "没有在线GM，未施加", missing: "找不到角色", failed: "施加失败"
   };
-  return map[states] ?? states;
+  return map[states];
 }
 
-async function applyCondition(actor, condition, active = true) {
-  if (!actor) return "missing";
+async function applyCondition(actor, condition, active = true, source) {
   if (actor.testUserPermission?.(game.user, "OWNER") || game.user?.isGM) {
     const changed = await setCondition(actor, condition, active);
     return changed ? "applied" : "already";
   }
   const gm = game.users?.activeGM;
-  if (!gm) return "no-gm";
-  if (gm.id === game.user?.id) {
-    const changed = await setCondition(actor, condition, active);
-    return changed ? "applied" : "already";
-  }
+  if (!gm || gm.id === game.user?.id) return "no-gm";
   game.socket?.emit?.(`module.${MODULE_ID}`, {
-    type: "maneuverUpdate", action: "condition",
+    ...delegation(source), type: "maneuverUpdate", action: "condition",
     actorUuid: actor.uuid, condition, active
   });
   return "delegated";
 }
 
-async function applyItemHp(item, value) {
-  if (!item) return "missing";
+async function applyItemHp(item, value, source) {
   if (item.testUserPermission?.(game.user, "OWNER") || game.user?.isGM) {
     await item.update({ "system.hp.value": value });
     return "applied";
   }
   const gm = game.users?.activeGM;
-  if (!gm) return "no-gm";
-  if (gm.id === game.user?.id) {
-    await item.update({ "system.hp.value": value });
-    return "applied";
-  }
+  if (!gm || gm.id === game.user?.id) return "no-gm";
   game.socket?.emit?.(`module.${MODULE_ID}`, {
-    type: "maneuverUpdate", action: "itemHp",
+    ...delegation(source), type: "maneuverUpdate", action: "itemHp",
     itemUuid: item.uuid, value
   });
   return "delegated";
@@ -178,10 +173,8 @@ async function rollWeaponDamage(actor, weapon) {
     const rolls = await new ItemRolls(weapon).rollDamage({
       data, critical: false, primaryAttack: true, replacedEnh: Number(weapon.system?.enh) || 0
     });
-    return {
-      total: (rolls ?? []).reduce((sum, entry) => sum + (Number(entry?.roll?.total) || 0), 0),
-      rolls
-    };
+    const total = damageRollTotal(rolls);
+    return total === null ? null : { total, rolls };
   } catch (error) {
     console.warn(`${MODULE_ID}: maneuver weapon damage failed`, error);
     return null;
@@ -212,6 +205,8 @@ async function beginManeuver(actor, target, options, config) {
     }
   }
 
+  const blocked = checkManeuverRange(attackerToken, target, config.weapon);
+  if (blocked) return blocked;
   const stages = { aoo: { performed: false }, touch: null, check: null };
   if (config.improved) {
     stages.aoo.skipped = `攻击者拥有${config.improvedName}，不引发目标借机攻击`;
@@ -236,10 +231,10 @@ async function beginManeuver(actor, target, options, config) {
         };
       }
       stages.aoo = aoo;
-      if (aoo.performed && aoo.hit === null) {
+      if (aoo.hit === null || aoo.damageIncomplete) {
         return {
           pending: true, stage: "aoo", stages, targetActor,
-          summary: `目标${targetActor.name}的借机攻击已掷出，但缺少可比较的AC数据，流程未继续。`
+          summary: `目标${targetActor.name}的借机攻击已掷出，但检定、AC 或伤害数据不完整，流程未继续。`
         };
       }
       if (aoo.performed && aoo.hit === true && aoo.damage > 0) {
@@ -269,9 +264,13 @@ async function beginManeuver(actor, target, options, config) {
   }
 
   const opposed = await opposedManeuver(
-    actor, targetActor, config.bonus ?? 0, config.targetBonus ?? 0
+    actor, targetActor, config.bonus, config.targetBonus
   );
   stages.check = opposed;
+  if (opposed.invalid) {
+    return { success: null, pending: true, stage: "check", stages,
+      summary: "对抗检定未取得有效结果，请由 DM 核对。" };
+  }
   if (!opposed.winner) {
     return {
       pending: true, stage: "check", stages, targetActor,
@@ -291,14 +290,14 @@ export async function startTrip(actor, target, options = {}) {
   const result = await beginManeuver(actor, target, options, {
     name: "绊摔", improved, improvedName: "精通绊摔", bonus: improved ? 4 : 0
   });
-  if (result.pending || !result.stages?.touch) return result;
+  if (result.pending || result.stage !== "check") return result;
   if (!result.success) {
     return {
       ...result,
       summary: `${result.skipNote}接触攻击命中（${result.touch.total} 对接触AC ${result.touch.ac}），但${result.checkLine}未成功，${result.targetActor.name}未被绊倒；若其仍能行动，可按规则立即反摔攻击者（由DM裁定）。`
     };
   }
-  const state = await applyCondition(result.targetActor, "prone", true);
+  const state = await applyCondition(result.targetActor, "prone", true, actor);
   return {
     ...result,
     state,
@@ -316,7 +315,7 @@ export async function startDisarm(actor, target, options = {}) {
       return null;
     }
   });
-  if (result.pending || !result.stages?.touch) return result;
+  if (result.pending || result.stage !== "check") return result;
   const item = pickHeldItem(result.targetActor);
   if (!result.success) {
     const counter = hasImprovedDisarm(result.targetActor)
@@ -337,15 +336,18 @@ export async function startDisarm(actor, target, options = {}) {
 
 export async function startSunder(actor, target, options = {}) {
   const improved = hasImprovedSunder(actor);
+  const selectedWeapon = attackerMeleeWeapon(actor);
   const result = await beginManeuver(actor, target, options, {
+    weapon: selectedWeapon,
     name: "击破武器", improved, improvedName: "精通击破武器", bonus: improved ? 4 : 0,
     inapplicable(targetActor) {
       const item = pickHeldItem(targetActor);
       if (!item) return `${targetActor.name}没有装备中的可击破武器或物品。`;
+      if (!selectedWeapon) return "攻击者没有可用的近战攻击条目，无法击破武器。";
       return null;
     }
   });
-  if (result.pending || !result.stages?.touch) return result;
+  if (result.pending || result.stage !== "check") return result;
   const item = pickHeldItem(result.targetActor);
   if (!result.success) {
     return {
@@ -355,17 +357,18 @@ export async function startSunder(actor, target, options = {}) {
     };
   }
 
-  const weapon = attackerMeleeWeapon(actor);
+  const currentWeapon = attackerMeleeWeapon(actor);
+  const weapon = currentWeapon === selectedWeapon ? currentWeapon : null;
   const damage = await rollWeaponDamage(actor, weapon);
   let itemNote = "未能掷出攻击者武器伤害，请手动结算物品伤害。";
   let itemState = null;
   if (damage && item) {
     const hardness = Number(item.system?.hardness) || 0;
-    const before = Number(item.system?.hp?.value);
+    const before = rollNumber(item.system?.hp?.value);
     const afterHardness = Math.max(0, damage.total - hardness);
     if (Number.isFinite(before)) {
       const next = Math.max(0, before - afterHardness);
-      itemState = await applyItemHp(item, next);
+      itemState = await applyItemHp(item, next, actor);
       itemNote = `武器伤害 ${damage.total}，扣除硬度 ${hardness} 后为 ${afterHardness}；${item.name} 生命值 ${before} → ${next}（${conditionText(itemState)}）`;
     } else {
       itemNote = `武器伤害 ${damage.total}，物品硬度 ${hardness}；该物品没有生命值数据，请手动结算。`;
@@ -386,20 +389,24 @@ export function installManeuverAutomation() {
   installed = true;
   game.socket?.on?.(`module.${MODULE_ID}`, async payload => {
     if (payload?.type !== "maneuverUpdate") return;
-    const gm = game.users?.activeGM;
-    if (!gm || gm.id !== game.user?.id) return;
     try {
-      if (payload.action === "condition") {
-        const document = globalThis.fromUuid
-          ? await globalThis.fromUuid(payload.actorUuid)
-          : game.actors?.get?.(payload.actorUuid);
-        const actor = document?.documentName === "Actor" ? document : document?.actor;
-        if (actor) await setCondition(actor, payload.condition, payload.active !== false);
-      } else if (payload.action === "itemHp") {
-        const item = globalThis.fromUuid
-          ? await globalThis.fromUuid(payload.itemUuid)
-          : null;
-        if (item?.update) await item.update({ "system.hp.value": Number(payload.value) || 0 });
+      const source = await requestSource(payload);
+      if (!source) return;
+      if (payload.action === "itemHp") {
+        const item = await fromUuid(payload.itemUuid);
+        const hp = item?.system?.hp?.value;
+        const value = payload.value;
+        if (item?.type !== "weapon" || !item.actor || !item.system.equipped ||
+            !Number.isFinite(hp) || !Number.isFinite(value) || value < 0 || value >= hp) return;
+        if (await approve(payload, source, `破武 ${item.actor.name} 的 ${item.name} HP ${hp} → ${value}`) &&
+            item.system.hp.value === hp && item.system.equipped) await item.update({ "system.hp.value": value });
+        return;
+      }
+      if (payload.action !== "condition" || payload.condition !== "prone") return;
+      if (payload.active !== true) return;
+      const actor = await fromUuid(payload.actorUuid);
+      if (actor?.documentName === "Actor" && await approve(payload, source, `使 ${actor.name} 俯卧`)) {
+        await setCondition(actor, "prone", true);
       }
     } catch (error) {
       console.error(`${MODULE_ID}: maneuver update failed`, error);

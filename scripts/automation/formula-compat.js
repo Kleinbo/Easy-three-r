@@ -10,7 +10,7 @@ const LEADING_FUNCTION_CALL = /^[A-Za-z_$][\w$]*\s*\(/;
  */
 export function normalizeDamageFormula(formula) {
   if (typeof formula !== "string") return formula;
-  const leading = formula.match(/^\s*/)?.[0] ?? "";
+  const leading = formula.match(/^\s*/)[0];
   const text = formula.trim();
   if (!LEADING_FUNCTION_CALL.test(text)) return formula;
   const open = text.indexOf("(");
@@ -38,18 +38,13 @@ function normalizePart(part) {
   return fixed === part[0] ? part : [fixed, ...part.slice(1)];
 }
 
-function normalizeParts(parts) {
-  if (!Array.isArray(parts)) return parts;
-  return parts.map(normalizePart);
-}
-
 export function normalizeDamageData(itemData) {
   if (!itemData?.damage) return;
   if (Array.isArray(itemData.damage.parts)) {
-    itemData.damage.parts = normalizeParts(itemData.damage.parts);
+    itemData.damage.parts = itemData.damage.parts.map(normalizePart);
   }
   if (Array.isArray(itemData.damage.alternativeParts)) {
-    itemData.damage.alternativeParts = normalizeParts(itemData.damage.alternativeParts);
+    itemData.damage.alternativeParts = itemData.damage.alternativeParts.map(normalizePart);
   }
 }
 

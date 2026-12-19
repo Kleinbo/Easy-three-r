@@ -4,6 +4,7 @@ import { movementThreats } from "./sneak-attack.js";
 import { threateningWeapons } from "./grapple.js";
 
 const notified = new Set();
+const confirming = new WeakSet();
 let round = null;
 const escape = text => String(text).replace(/[&<>"']/g, char =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
@@ -30,7 +31,6 @@ function moverAt(document, point) {
 function tokenFor(moverDocument, actorUuid, tokenId) {
   const tokens = canvas.tokens?.placeables ?? [];
   return tokens.find(token => token.id === tokenId && token.actor?.uuid === actorUuid)
-    ?? tokens.find(token => token.actor?.uuid === actorUuid)
     ?? null;
 }
 
@@ -192,14 +192,14 @@ function promptData(message) {
 }
 
 function disablePromptButtons(root, used = false) {
-  for (const button of root.querySelectorAll?.("[data-e3r-aoo-confirm]") ?? []) {
+  for (const button of root.querySelectorAll("[data-e3r-aoo-confirm]")) {
     button.disabled = true;
     if (used) button.textContent = "已确认借机";
   }
 }
 
 function restorePromptButtons(root, data) {
-  for (const button of root.querySelectorAll?.("[data-e3r-aoo-confirm]") ?? []) {
+  for (const button of root.querySelectorAll("[data-e3r-aoo-confirm]")) {
     const weapon = data.weapons?.find(entry =>
       entry.id === button.getAttribute("data-e3r-aoo-weapon-id"));
     button.disabled = false;
@@ -275,7 +275,8 @@ function installPromptListener() {
     for (const button of buttons) {
       button.addEventListener("click", async event => {
         event.preventDefault();
-        if (button.dataset.busy === "true" || data.used) return;
+        if (button.dataset.busy === "true" || confirming.has(message) || promptData(message)?.used) return;
+        confirming.add(message);
         button.dataset.busy = "true";
         try {
           await confirmOpportunity(
@@ -285,6 +286,8 @@ function installPromptListener() {
           console.error(`${MODULE_ID}: 移动借机确认失败`, error);
           restorePromptButtons(root, data);
           ui.notifications?.warn?.(error.message ?? String(error));
+        } finally {
+          confirming.delete(message);
         }
       });
     }

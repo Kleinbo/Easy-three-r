@@ -9,7 +9,7 @@ export function clearContentIndex() {
 }
 
 function compact(text) {
-  return String(text ?? "").normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
+  return text.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
 }
 
 function extractAliases(name) {

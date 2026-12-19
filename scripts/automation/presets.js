@@ -1,13 +1,10 @@
-import { MODULE_ID, ROUND_SECONDS } from "../constants.js";
+import { escapeHtml, MODULE_ID, ROUND_SECONDS } from "../constants.js";
 import { BONUS_TYPES, normalizeBonusType } from "./bonus-types.js";
 import { replaceTimedBuff, timedBuffData } from "./effects.js";
 
 export const PRESETS_SETTING = "temporaryPresets";
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,39}$/i;
-const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
-
 export function normalizePresetId(id) {
   const normalized = String(id ?? "").trim();
   if (!ID_PATTERN.test(normalized)) {

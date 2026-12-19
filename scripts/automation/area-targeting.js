@@ -39,7 +39,7 @@ function snapPoint(point) {
   if (typeof layer?.getSnappedPoint === "function") {
     try {
       const snapped = layer.getSnappedPoint({ x, y });
-      if (snapped) return { x: Number(snapped.x), y: Number(snapped.y) };
+      if (Number.isFinite(snapped?.x) && Number.isFinite(snapped.y)) return snapped;
     } catch (error) {
       console.warn(`${MODULE_ID}: 范围法术落点吸附失败，使用原始坐标`, error);
     }
@@ -111,7 +111,12 @@ export function tokensWithinTemplate(doc) {
       return along >= -1 && along <= distance + 1 && across <= (width || 0) / 2 + 1;
     }
     if (shape === "rect") {
-      return Math.abs(dx) <= distance / 2 + 1 && Math.abs(dy) <= distance / 2 + 1;
+      // D35E stores the diagonal from the placement corner, not a side length.
+      const rad = direction * Math.PI / 180;
+      const endX = distance * Math.cos(rad);
+      const endY = distance * Math.sin(rad);
+      return dx >= Math.min(0, endX) - 1 && dx <= Math.max(0, endX) + 1 &&
+        dy >= Math.min(0, endY) - 1 && dy <= Math.max(0, endY) + 1;
     }
     return false;
   };
@@ -147,7 +152,7 @@ function persistentVisibilityArea(item) {
 }
 
 async function markPreparedTemplate(doc, item) {
-  if (!doc?.update || !item) return;
+  if (!doc?.update) return;
   try {
     await doc.update({
       [`flags.${MODULE_ID}.preparedSpellUuid`]: item.uuid ?? item.id,
@@ -161,13 +166,14 @@ async function markPreparedTemplate(doc, item) {
 function scheduleTemplateRemoval(doc, item = null) {
   if (!autoRemoveEnabled() || !doc?.id) return;
   if (persistentVisibilityArea(item)) return;
+  const scene = doc.parent ?? canvas.scene;
   globalThis.setTimeout(async () => {
     try {
-      if (!canvas.scene?.id) return;
-      const live = canvas.scene.templates?.get?.(doc.id)
-        ?? (canvas.scene.templates?.contents ?? []).find(template => template.id === doc.id);
+      if (!scene?.id) return;
+      const live = scene.templates?.get?.(doc.id)
+        ?? (scene.templates?.contents ?? []).find(template => template.id === doc.id);
       if (live?.flags?.[MODULE_ID]?.persistentTemplate) return;
-      await canvas.scene.deleteEmbeddedDocuments("MeasuredTemplate", [doc.id]);
+      await scene.deleteEmbeddedDocuments("MeasuredTemplate", [doc.id]);
     } catch (error) {
       console.warn(`${MODULE_ID}: 自动删除范围模板失败`, error);
     }
@@ -177,8 +183,8 @@ function scheduleTemplateRemoval(doc, item = null) {
 async function setUserTargets(tokens) {
   const unique = [];
   const seen = new Set();
-  for (const token of tokens ?? []) {
-    if (!token?.actor || token.document?.hidden) continue;
+  for (const token of tokens) {
+    if (!token?.actor || token.document?.hidden || (!game.user.isGM && !token.isVisible)) continue;
     if (seen.has(token.id)) continue;
     seen.add(token.id);
     unique.push(token);
@@ -331,14 +337,17 @@ export async function installAreaTargeting() {
   AbilityTemplate.prototype.drawPreview = async function (event) {
     const result = await originalDrawPreview.call(this, event);
     if (!result?.result || typeof result.place !== "function") return result;
-    const sourceItem = this.item?.item ?? this.item;
+    // D35E 3.1.3 attaches ItemUse to the preview document, replaced by place().
+    const template = this;
+    const source = template.document?.item ?? template.item;
+    const sourceItem = source?.item ?? source;
     if (!isAreaSpell(sourceItem)) return result;
     const originalPlace = result.place;
     result.place = async function (...args) {
       const doc = await originalPlace.apply(this, args);
       if (doc) {
         await markPreparedTemplate(doc, sourceItem);
-        await setUserTargets(await collectTokens(doc, this));
+        await setUserTargets(await collectTokens(doc, template));
         scheduleTemplateRemoval(doc, sourceItem);
       }
       return doc;

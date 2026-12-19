@@ -1,12 +1,12 @@
 import { MODULE_ID, ROUND_SECONDS } from "../constants.js";
 import { timedBuffData, replaceTimedBuff, effectIsActive } from "./effects.js";
 import { getCondition, setCondition } from "./conditions.js";
-import { spellCasterLevel } from "./spells.js";
+import { spellCasterLevel, captureSpellCast } from "./spells.js";
 import { tokensWithinTemplate } from "./area-targeting.js";
 import { rollSavingThrowSilent } from "./area-damage.js";
 
-const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+import { delegation, requestSource, approve } from "./delegation.js";
+import { escapeHtml } from "../constants.js";
 
 const normalizeName = value => String(value ?? "").trim().toLowerCase()
   .normalize("NFKD").replace(/\([^)]*\)|（[^）]*）/g, "")
@@ -14,7 +14,6 @@ const normalizeName = value => String(value ?? "").trim().toLowerCase()
 
 const minutes = cl => 60 * cl;
 const tensOfMinutes = cl => 600 * cl;
-const hours = cl => 3600 * cl;
 const days = cl => 86400 * cl;
 const rounds = cl => ROUND_SECONDS * cl;
 
@@ -177,7 +176,7 @@ export function visibilityDuration(defOrId, cl = 1) {
 
 const buffFlag = (item, name) => item?.flags?.[MODULE_ID]?.[name];
 
-function visibilityBuffSpec(def, { cl = 1, casterName = "" } = {}) {
+function visibilityBuffSpec(def, { cl, casterName }) {
   const level = Math.max(1, Math.floor(Number(cl) || 1));
   const seconds = visibilityDuration(def, level);
   const description = `<p>由 ${escapeHtml(casterName || "施法者")} 施放的${escapeHtml(def.name)}。</p>`;
@@ -203,21 +202,32 @@ function visibilityBuffSpec(def, { cl = 1, casterName = "" } = {}) {
   });
 }
 
+// Keep the previous source active until its replacement owns the native flag.
+// Deleting it first can trigger a remote GM cleanup during a recast.
+async function replaceCondition(actor, spec, condition) {
+  const previous = actor.items.filter(item => item.type === "buff"
+    && buffFlag(item, "key") === buffFlag(spec, "key"));
+  const [created] = await actor.createEmbeddedDocuments("Item", [spec]);
+  if (!created) return;
+  await claimCondition(actor, created, condition);
+  if (previous.length) await actor.deleteEmbeddedDocuments("Item", previous.map(item => item.id));
+  return created;
+}
+
 async function claimCondition(actor, buff, condition) {
-  if (!actor?.items || !buff) return;
   const already = getCondition(actor, condition);
   const others = actor.items.filter(item => item.id !== buff.id
     && effectIsActive(item)
     && buffFlag(item, "condition") === condition);
-  const applied = !already || others.length > 0;
+  const applied = !already || others.some(other => buffFlag(other, "conditionApplied"));
   if (Boolean(buffFlag(buff, "conditionApplied")) !== applied) {
     await buff.update({ [`flags.${MODULE_ID}.conditionApplied`]: applied });
   }
   if (!already) await setCondition(actor, condition, true);
 }
 
-async function applyBlindCondition(actor, { cl = 1, casterName = "", spellId = "glitterdust", seconds = 0 } = {}) {
-  const level = Math.max(1, Math.floor(Number(cl) || 1));
+async function applyBlindCondition(actor, { cl, casterName, spellId, seconds }) {
+  const level = cl;
   const spec = timedBuffData({
     name: "闪光尘（目盲）",
     key: `visibility-${spellId}-blind`,
@@ -229,20 +239,15 @@ async function applyBlindCondition(actor, { cl = 1, casterName = "", spellId = "
       casterName: casterName || null, condition: "blind", conditionApplied: false
     }
   });
-  const created = await replaceTimedBuff(actor, spec);
-  await claimCondition(actor, created, "blind");
-  return created;
+  return replaceCondition(actor, spec, "blind");
 }
 
 export async function applyVisibilityEffect(actor, defOrId, { cl = 1, casterName = "" } = {}) {
   if (!actor?.createEmbeddedDocuments) throw new Error("缺少角色，无法施加法术效果。");
   const def = typeof defOrId === "string" ? VISIBILITY_BY_ID.get(defOrId) : defOrId;
   if (!def) throw new Error("未知的视觉法术效果定义。");
-  const created = await replaceTimedBuff(actor, visibilityBuffSpec(def, { cl, casterName }));
-  if (def.condition) {
-    await claimCondition(actor, created, def.condition);
-  }
-  return created;
+  const spec = visibilityBuffSpec(def, { cl, casterName });
+  return def.condition ? replaceCondition(actor, spec, def.condition) : replaceTimedBuff(actor, spec);
 }
 
 export function hasVisibilityDetection(actor, detection) {
@@ -305,15 +310,6 @@ function tokenCenter(token) {
   };
 }
 
-function findTokenForActor(actor) {
-  const tokens = canvas.tokens?.placeables ?? [];
-  return tokens.find(token => token.actor === actor)
-    ?? tokens.find(token => token.actor?.uuid === actor?.uuid)
-    ?? tokens.find(token => token.actor?.id === actor?.id)
-    ?? tokens.find(token => token.actor?.name === actor?.name)
-    ?? null;
-}
-
 function activeTemplateDocs() {
   const templates = canvas.scene?.templates;
   const docs = templates?.contents ?? (Array.isArray(templates) ? templates : []);
@@ -337,7 +333,7 @@ function pointInTemplate(doc, point) {
   const width = (Number(doc.width) || 0) * pxPerUnit;
   const direction = Number(doc.direction) || 0;
   const angle = Number(doc.angle) || 0;
-  if (!Number.isFinite(x) || !Number.isFinite(y) || dist <= 0 || !point) return false;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || dist <= 0) return false;
   const dx = point.x - x;
   const dy = point.y - y;
   if (shape === "circle") return Math.hypot(dx, dy) <= dist + 1;
@@ -397,8 +393,7 @@ export function visibilitySightObstruction(source, target) {
   const distance = distanceFeet(a, b);
   const points = segmentPoints(a, b);
   for (const doc of areas) {
-    const area = doc.flags?.[MODULE_ID]?.visibilityArea;
-    if (!area) continue;
+    const area = doc.flags[MODULE_ID].visibilityArea;
     if (!points.some(point => pointInTemplate(doc, point))) continue;
     if (area.kind === "darkness") {
       if (trueSeeing) continue;
@@ -434,37 +429,18 @@ export function visibilityAreaData(def, caster, cl, seconds) {
 export async function cleanupExpiredVisibilityAreas() {
   if (!game.user?.isGM) return 0;
   const activeGM = game.users?.activeGM;
-  if (activeGM && activeGM.id !== game.user?.id) return 0;
+  if (activeGM?.id !== game.user.id) return 0;
   const now = Number(game.time?.worldTime) || 0;
   const docs = canvas.scene?.templates?.contents ?? [];
   const expired = docs.filter(doc => {
     const area = doc?.flags?.[MODULE_ID]?.visibilityArea;
-    if (!area || doc.id == null) return false;
+    if (area?.expiresAt == null || doc.id == null) return false;
     const deadline = Number(area.expiresAt);
     return Number.isFinite(deadline) && deadline <= now;
   });
   if (!expired.length) return 0;
   await canvas.scene.deleteEmbeddedDocuments("MeasuredTemplate", expired.map(doc => doc.id));
   return expired.length;
-}
-
-async function loadActor(uuid) {
-  try {
-    const actor = await globalThis.fromUuid?.(uuid);
-    if (actor) return actor;
-  } catch { /* Fall through to collections. */ }
-  return game.actors?.find?.(actor => actor.uuid === uuid)
-    ?? [...(canvas.tokens?.placeables ?? [])].map(token => token.actor)
-      .find(actor => actor?.uuid === uuid) ?? null;
-}
-
-async function loadItem(itemUuid, caster, itemId) {
-  try {
-    const item = await globalThis.fromUuid?.(itemUuid);
-    if (item) return item;
-  } catch { /* Fall through to actor items. */ }
-  return caster?.items?.get?.(itemId)
-    ?? caster?.items?.find?.(item => item.uuid === itemUuid) ?? null;
 }
 
 async function spellSaveDc(item, caster, cl) {
@@ -503,8 +479,7 @@ function selectedActors() {
 function uniqueActors(actors) {
   const seen = new Set();
   return actors.filter(actor => {
-    if (!actor) return false;
-    const key = actor.uuid ?? actor.id ?? actor;
+    const key = actor.uuid;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -512,9 +487,8 @@ function uniqueActors(actors) {
 }
 
 function tokensInRadius(caster, radius) {
-  const token = findTokenForActor(caster);
-  if (!token) return [caster].filter(Boolean);
-  const center = tokenCenter(token);
+  const center = tokenCenter(canvas.tokens.placeables.find(token => token.actor?.uuid === caster.uuid));
+  if (!center) return [caster];
   const docs = tokensWithinTemplate({
     t: "circle", x: center.x, y: center.y, distance: radius, direction: 0, angle: 0, width: 0
   });
@@ -522,17 +496,17 @@ function tokensInRadius(caster, radius) {
 }
 
 function resolveTargetActors(def, caster, targetActors) {
-  const selected = uniqueActors(targetActors ?? []);
-  if (def.target === "self") return caster ? [caster] : [];
+  const selected = uniqueActors(targetActors);
+  if (def.target === "self") return [caster];
   if (def.target === "targets") return selected;
-  if (def.target === "target-or-self") return selected.length ? [selected[0]] : (caster ? [caster] : []);
-  if (def.target === "self-aura") return tokensInRadius(caster, def.radius ?? 10);
-  if (def.target === "self-burst") return tokensInRadius(caster, def.radius ?? 20);
+  if (def.target === "target-or-self") return selected.length ? [selected[0]] : [caster];
+  if (def.target === "self-aura") return tokensInRadius(caster, def.radius);
+  if (def.target === "self-burst") return tokensInRadius(caster, def.radius);
   return [];
 }
 
 const whisperRecipients = requesterId => [...new Set([
-  ...(game.users?.filter?.(user => user.isGM).map(user => user.id) ?? []),
+  ...game.users.filter(user => user.isGM).map(user => user.id),
   requesterId,
   game.user?.id
 ].filter(Boolean))];
@@ -542,7 +516,6 @@ async function postVisibilitySummary({ spellName, results, failures, requesterId
     ...results.map(row => `<li>${escapeHtml(row.actorName)}：${escapeHtml(row.effect)}</li>`),
     ...failures.map(row => `<li>施加失败（${escapeHtml(row.actorName)}）：${escapeHtml(row.error)}</li>`)
   ];
-  if (!rows.length) return;
   await ChatMessage.create({
     whisper: whisperRecipients(requesterId),
     content: `<p><strong>Easy 3R 视觉法术自动化</strong>：${escapeHtml(spellName)}</p><ul>${rows.join("")}</ul>`
@@ -550,27 +523,24 @@ async function postVisibilitySummary({ spellName, results, failures, requesterId
 }
 
 async function applyVisibilityJob(job) {
-  const def = VISIBILITY_BY_ID.get(job.spellId);
-  if (!def) return { results: [], failures: [] };
-  const caster = await loadActor(job.casterUuid);
-  const item = await loadItem(job.itemUuid, caster, job.itemId);
+  const { def, item, caster } = job;
   const results = [];
   const failures = [];
   let areaNote = null;
 
-  if (job.templateId && job.area) {
-    const doc = canvas.scene?.templates?.get?.(job.templateId)
-      ?? (canvas.scene?.templates?.contents ?? []).find(t => t.id === job.templateId);
+  if (def.kind === "area") {
+    const doc = job.templateDoc;
+    const area = visibilityAreaData(def, caster, job.cl, visibilityDuration(def, job.cl));
     if (!doc?.update) {
       failures.push({ actorName: "区域", error: "未找到视野遮挡模板" });
     } else {
       try {
         await doc.update({
           [`flags.${MODULE_ID}.persistentTemplate`]: true,
-          [`flags.${MODULE_ID}.visibilityArea`]: job.area
+          [`flags.${MODULE_ID}.visibilityArea`]: area
         });
         areaNote = {
-          actorName: "区域", effect: `${def.name}视野遮挡已记录，持续约${Math.round(Number(job.area.seconds) / ROUND_SECONDS)}轮`
+          actorName: "区域", effect: `${def.name}视野遮挡已记录，持续约${Math.round(Number(area.seconds) / ROUND_SECONDS)}轮`
         };
       } catch (error) {
         failures.push({ actorName: "区域", error: error?.message ?? String(error) });
@@ -578,10 +548,9 @@ async function applyVisibilityJob(job) {
     }
   }
 
-  for (const target of job.targets ?? []) {
-    const actor = await loadActor(target.actorUuid);
-    if (!actor) {
-      failures.push({ actorName: target.actorName ?? target.actorUuid, error: "角色不存在" });
+  for (const actor of job.targets) {
+    if (!game.user.isGM && !actor.testUserPermission(game.user, "OWNER")) {
+      failures.push({ actorName: actor.name, error: "当前玩家没有目标角色所有权" });
       continue;
     }
     try {
@@ -595,7 +564,7 @@ async function applyVisibilityJob(job) {
       } else if (def.kind === "purge") {
         await removeInvisibility(actor);
         results.push({ actorName: actor.name, effect: "移除隐形状态与 Easy 3R 隐形效果" });
-      } else if (def.kind === "glitterdust") {
+      } else {
         await removeInvisibility(actor);
         await applyVisibilityEffect(actor, def, { cl: job.cl, casterName: job.casterName });
         let saved = null;
@@ -603,7 +572,7 @@ async function applyVisibilityJob(job) {
         if (dc != null) {
           try {
             const roll = await rollSavingThrowSilent(actor, "will", "wis", dc, "gmroll");
-            if (Number.isFinite(Number(roll?.total))) saved = Number(roll.total) >= dc;
+            if (roll?.total != null && Number.isFinite(Number(roll.total))) saved = Number(roll.total) >= dc;
           } catch (error) {
             console.warn(`${MODULE_ID}: 闪光尘豁免掷骰失败`, error);
           }
@@ -631,26 +600,6 @@ async function applyVisibilityJob(job) {
   return { results, failures };
 }
 
-async function applyVisibilityJobs(job) {
-  const outcome = await applyVisibilityJob(job);
-  await postVisibilitySummary({
-    spellName: job.spellName || "视觉法术",
-    results: outcome.results,
-    failures: outcome.failures,
-    requesterId: job.requesterId
-  });
-  return outcome;
-}
-
-async function tagAreaTemplate(doc, data) {
-  if (!doc?.update || !data) throw new Error("缺少视野遮挡模板");
-  await doc.update({
-    [`flags.${MODULE_ID}.persistentTemplate`]: true,
-    [`flags.${MODULE_ID}.visibilityArea`]: data
-  });
-  return doc;
-}
-
 function findPreparedTemplate(item) {
   const docs = canvas.scene?.templates?.contents ?? [];
   const uuid = item?.uuid;
@@ -660,52 +609,80 @@ function findPreparedTemplate(item) {
       || doc.flags?.[MODULE_ID]?.preparedSpellUuid === item.id)) ?? null;
 }
 
-async function dispatchVisibilityCast({ def, item, caster, targetActors, cl, spellName, area, templateDoc }) {
-  const targets = resolveTargetActors(def, caster, targetActors).map(actor => ({
-    actorUuid: actor.uuid,
-    actorName: actor.name
-  }));
+async function dispatchVisibilityCast(def, item, caster, selected, templateDoc, request = null) {
+  const targets = resolveTargetActors(def, caster, selected);
   if (!targets.length && def.kind !== "area") {
-    const message = def.target === "targets"
-      ? "请先选中目标Token再施放该法术，才能自动施加效果。"
-      : "没有可施加效果的施法者角色。";
-    ui.notifications?.warn?.(`Easy 3R：${spellName}未自动施加——${message}`);
-    return { results: [], failures: [{ actorName: "-", error: message }] };
+    ui.notifications.warn("Easy 3R：请先选中目标Token，再施放" + def.name);
+    return;
   }
-  if (def.target === "target-or-self" && (targetActors?.length ?? 0) > 1) {
-    ui.notifications?.warn?.(`Easy 3R：${spellName}只对第一个选中目标自动施加，其余目标请由DM核对。`);
+  if (def.target === "target-or-self" && selected.length > 1) {
+    ui.notifications.warn("Easy 3R：" + def.name + "只对第一个选中目标自动施加。");
   }
-  const job = {
-    spellId: def.id, cl, spellName,
-    casterUuid: caster?.uuid ?? null, casterName: caster?.name ?? "",
-    itemUuid: item?.uuid ?? null, itemId: item?.id ?? null,
-    targets, templateId: templateDoc?.id ?? null, area: area ?? null,
-    requesterId: game.user?.id
-  };
-  const activeGM = game.users?.activeGM;
-  if (activeGM && activeGM.id !== game.user?.id) {
-    game.socket?.emit?.(`module.${MODULE_ID}`, { type: "visibilityCast", job });
-    return { results: [], failures: [], delegated: true };
+  if (!request && !game.user.isGM && game.users.activeGM) {
+    game.socket.emit("module." + MODULE_ID, {
+      type: "visibilityCast", ...delegation(caster), itemId: item.id,
+      targets: targets.map(actor => actor.uuid), templateId: templateDoc?.id, sceneId: canvas.scene.id
+    });
+    return;
   }
-  let local = job;
-  const failures = [];
-  if (!game.user?.isGM) {
-    const allowed = [];
-    for (const target of targets) {
-      const actor = await loadActor(target.actorUuid);
-      if (actor?.testUserPermission?.(game.user, "OWNER")) allowed.push(target);
-      else failures.push({ actorName: target.actorName, error: "当前玩家没有目标角色所有权" });
+  const cl = spellCasterLevel(item, caster);
+  if (request) {
+    const names = targets.map(actor => actor.name).join("、") || "模板 " + templateDoc.id;
+    if (!await approve(request, caster, `对 ${names} 施加 ${def.name}（CL ${cl}）`) ||
+        canvas.scene.id !== request.sceneId) return;
+  }
+  const outcome = await applyVisibilityJob({
+    def, item, caster, targets, cl, casterName: caster.name, templateDoc
+  });
+  await postVisibilitySummary({ ...outcome, spellName: def.name, requesterId: request?.requesterId });
+}
+
+async function receiveCast(data) {
+  if (data?.type !== "visibilityCast" || !Array.isArray(data.targets) ||
+      data.targets.length > 100 || canvas.scene?.id !== data.sceneId) return;
+  try {
+    const caster = await requestSource(data);
+    const item = caster?.items.get(data.itemId);
+    const def = findVisibilitySpell(item);
+    if (!def) return;
+    let template;
+    if (def.kind === "area") {
+      template = canvas.scene.templates.get(data.templateId);
+      if (!template || buffFlag(template, "visibilityArea") ||
+          buffFlag(template, "preparedSpellUuid") !== item.uuid) return;
     }
-    local = { ...job, targets: allowed };
+    const targets = [];
+    for (const uuid of new Set(data.targets)) {
+      const actor = await fromUuid(uuid);
+      if (actor?.documentName !== "Actor") return;
+      targets.push(actor);
+    }
+    await dispatchVisibilityCast(def, item, caster, targets, template, data);
+  } catch (error) {
+    console.error(MODULE_ID, "视觉法术委托失败", error);
   }
-  const outcome = await applyVisibilityJobs(local);
-  return { ...outcome, failures: [...(outcome.failures ?? []), ...failures] };
+}
+
+// Foundry broadcasts document hooks to every client. Only the elected GM
+// (or the originating owner when no GM is online) synchronizes native flags.
+const releasing = new WeakMap();
+async function releaseOnce(item, userId, deactivated) {
+  if ((game.users.activeGM?.id ?? userId) !== game.user.id) return;
+  const actor = item.parent;
+  const key = buffFlag(item, "condition");
+  if (!actor || !key) return;
+  const pending = releasing.get(actor) ?? new Set();
+  if (pending.has(key)) return;
+  releasing.set(actor, pending);
+  pending.add(key);
+  try {
+    await releaseConditionForBuff(item, { deactivated });
+  } finally {
+    pending.delete(key);
+  }
 }
 
 let installed = false;
-let pendingTemplateCast = null;
-const lastAttackByItem = new Map();
-
 export async function installVisibilityAutomation() {
   if (installed) return;
   const [{ ItemUse }, { ChatAttack }] = await Promise.all([
@@ -713,85 +690,36 @@ export async function installVisibilityAutomation() {
     import("../../../../systems/D35E/module/item/chat/chatAttack.js")
   ]);
   installed = true;
-
-  game.socket?.on?.(`module.${MODULE_ID}`, payload => {
-    if (game.users?.activeGM?.id !== game.user?.id) return;
-    if (payload?.type === "visibilityCast" && payload.job) {
-      applyVisibilityJobs(payload.job).catch(error => console.error(`${MODULE_ID}: 视觉法术施加失败`, error));
-    }
-    if (payload?.type === "visibilityTag" && payload.templateId && payload.area) {
-      const docs = canvas.scene?.templates;
-      const doc = docs?.get?.(payload.templateId)
-        ?? (docs?.contents ?? []).find(item => item.id === payload.templateId);
-      tagAreaTemplate(doc, payload.area).catch(error => console.error(`${MODULE_ID}: 视野模板标记失败`, error));
-    }
-  });
-
-  Hooks.on("updateWorldTime", () => {
-    cleanupExpiredVisibilityAreas()
-      .catch(error => console.warn(`${MODULE_ID}: 清理过期视野模板失败`, error));
-  });
-
-  Hooks.on("createMeasuredTemplate", doc => {
-    const pending = pendingTemplateCast;
-    if (!pending || pending.userId !== game.user?.id || !doc) return;
-    pending.doc = doc;
-  });
-
-  const originalUseAttack = ItemUse.prototype.useAttack;
-  ItemUse.prototype.useAttack = async function(...args) {
-    const result = await originalUseAttack.apply(this, args);
-    const key = this.item?.uuid;
-    if (key) lastAttackByItem.set(key, { wasRolled: result?.wasRolled, at: Date.now() });
-    return result;
-  };
+  game.socket.on("module." + MODULE_ID, receiveCast);
+  Hooks.on("updateWorldTime", () => cleanupExpiredVisibilityAreas()
+    .catch(error => console.warn(MODULE_ID, "清理过期视野模板失败", error)));
 
   const originalUseSpell = ItemUse.prototype.useSpell;
   ItemUse.prototype.useSpell = async function(ev, options = {}, actor = null) {
-    const usedItem = options.replacementItem ?? this.item;
-    const def = findVisibilitySpell(usedItem);
-    if (!def) return originalUseSpell.call(this, ev, options, actor);
-    const caster = actor ?? usedItem.actor;
-    const targetActors = selectedActors();
-    const key = usedItem.uuid;
-    lastAttackByItem.delete(key);
-    let pending = null;
-    if (def.kind === "area") {
-      pending = { userId: game.user?.id, doc: null };
-      pendingTemplateCast = pending;
-    }
-    let result;
-    let failure = null;
+    const item = options.replacementItem ?? this.item;
+    const def = findVisibilitySpell(item);
+    const caster = actor ?? item.actor;
+    const invoke = () => originalUseSpell.call(this, ev, options, actor);
+    if (!def || !caster) return invoke();
+    const selected = selectedActors();
+    let template;
+    const hook = Hooks.on("createMeasuredTemplate", (doc, options, userId) => {
+      if (userId === game.user.id) template = doc;
+    });
     try {
-      result = await originalUseSpell.call(this, ev, options, actor);
-    } catch (error) {
-      failure = error;
-    } finally {
-      if (pending && pendingTemplateCast === pending) pendingTemplateCast = null;
-    }
-    if (failure) throw failure;
-    const marker = lastAttackByItem.get(key);
-    lastAttackByItem.delete(key);
-    const hasAction = Boolean(usedItem.hasAction);
-    if (hasAction && (!marker || marker.wasRolled === false)) return result;
-    if (!caster) return result;
-    try {
-      const cl = spellCasterLevel(usedItem, caster);
-      const seconds = visibilityDuration(def, cl);
-      const templateDoc = pending?.doc ?? (def.kind === "area" ? findPreparedTemplate(usedItem) : null);
-      const area = templateDoc ? visibilityAreaData(def, caster, cl, seconds) : null;
-      if (templateDoc) {
-        try { await tagAreaTemplate(templateDoc, area); }
-        catch (error) { console.warn(`${MODULE_ID}: 本地标记视野模板失败，交由GM重试`, error); }
+      const { result, cast } = await captureSpellCast(this, item, caster, invoke);
+      if (cast) {
+        try {
+          const doc = def.kind === "area" ? template ?? findPreparedTemplate(item) : null;
+          await dispatchVisibilityCast(def, item, caster, selected, doc);
+        } catch (error) {
+          console.error(MODULE_ID, "视觉法术自动化错误", error);
+        }
       }
-      await dispatchVisibilityCast({
-        def, item: usedItem, caster, targetActors, cl,
-        spellName: usedItem.name ?? def.name, area, templateDoc
-      });
-    } catch (error) {
-      console.error(`${MODULE_ID}: 视觉法术自动化错误`, error);
+      return result;
+    } finally {
+      Hooks.off("createMeasuredTemplate", hook);
     }
-    return result;
   };
 
   const originalAddAttack = ChatAttack.prototype.addAttack;
@@ -816,13 +744,11 @@ export async function installVisibilityAutomation() {
     return result;
   };
 
-  Hooks.on("deleteItem", item => {
-    releaseConditionForBuff(item).catch(error => console.warn(`${MODULE_ID}: 清理状态失败`, error));
-  });
-  Hooks.on("updateItem", (item, changes) => {
-    if (changes?.system?.active !== false && item?.system?.active !== false) return;
-    releaseConditionForBuff(item, { deactivated: true })
-      .catch(error => console.warn(`${MODULE_ID}: 清理状态失败`, error));
+  Hooks.on("deleteItem", (item, options, userId) => releaseOnce(item, userId, false));
+  Hooks.on("updateItem", (item, changes, options, userId) => {
+    if (changes.system?.active === false || changes["system.active"] === false) {
+      return releaseOnce(item, userId, true);
+    }
   });
 }
 

@@ -46,11 +46,9 @@ function findChineseCommonBuffPack() {
   if (direct) return direct;
   return game.packs?.find?.(pack => {
     const metadata = pack?.metadata ?? {};
-    const id = String(metadata.id ?? "");
     return metadata.name === CN_PACKS.commonBuffs && (
       metadata.package === CN_MODULE_ID
       || metadata.module === CN_MODULE_ID
-      || id === `${CN_MODULE_ID}.${CN_PACKS.commonBuffs}`
     );
   }) ?? null;
 }
@@ -73,9 +71,10 @@ async function loadEntryData(pack, entry) {
 
 function applySyntheticOverrides(data, spec, name) {
   data.name = name;
+  data.system ??= {};
   if (spec.description) {
     data.system = {
-      ...(data.system ?? {}),
+      ...data.system,
       description: {
         ...(data.system?.description ?? {}),
         value: spec.description
@@ -84,7 +83,7 @@ function applySyntheticOverrides(data, spec, name) {
   }
   if (spec.clearEffects) {
     data.system = {
-      ...(data.system ?? {}),
+      ...data.system,
       changes: [],
       combatChanges: [],
       contextNotes: []

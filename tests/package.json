@@ -1,0 +1,13 @@
+{
+  "dependencies": {
+    "handlebars": "^4.7.9",
+    "jsdom": "^26.1.0",
+    "prettier": "^3.5.3"
+  },
+  "name": "easy-three-r-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test --test-reporter=tap \"*.test.mjs\"",
+    "coverage": "node --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include=\"**/scripts/**\" --test --test-reporter=tap \"*.test.mjs\""
+  }
+}

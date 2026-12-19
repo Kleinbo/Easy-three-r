@@ -309,14 +309,16 @@ export class ThreeRCombatHud extends App {
     let data;
     try { data = JSON.parse(event.dataTransfer.getData("text/plain")); } catch { return; }
     if (data.type !== "Item" || typeof data.uuid !== "string") return;
+    // dragend can clear draggedId while the document is resolving.
+    const draggedId = this.draggedId;
+    const target = event.target.closest("[data-item-id]")?.dataset.itemId;
     const item = await fromUuid(data.uuid);
     if (this.selection().choice?.key !== this.currentChoice?.key || this.currentChoice?.actor.uuid !== actor.uuid) return;
     if (!item || item.actor?.uuid !== actor.uuid) {
       ui.notifications.warn("请拖入当前角色自己的条目；HUD不会复制其他角色或合集的物品。");
       return;
     }
-    const target = event.target.closest("[data-item-id]")?.dataset.itemId;
-    if (this.draggedId && target) {
+    if (draggedId === item.id && target) {
       this.store.reorder(actor, item.id, target, itemCards(actor, this.store, this.tab, { query: this.query, book: this.book, level: this.level,action:this.actionFilter }).map(card => card.id));
     } else {
       const layout = this.store.layout(actor);
@@ -363,7 +365,7 @@ export class ThreeRCombatHud extends App {
     const candidates = [];
     for (const token of canvas?.tokens?.placeables ?? []) {
       const doc = token?.document;
-      if (!token?.actor || !doc || doc.hidden) continue;
+      if (!token?.actor || !doc || doc.hidden || (!game.user.isGM && !token.isVisible)) continue;
       const x = Number(doc.x) || 0;
       const y = Number(doc.y) || 0;
       const width = (Number(doc.width) || 1) * grid;
@@ -664,7 +666,7 @@ export class ThreeRCombatHud extends App {
       }
       const defenseApplied = entry.id === "defense" && await applyCommonAction(actor, entry.id);
       if (!defenseApplied) {
-        const confirmed = await foundry.applications.api.DialogV2.confirm({ window: { title: entry.name }, content: `<p>${entry.text}</p>${entry.id==="defense"?"<p>将发送全防御动作声明，AC增益请在原生角色卡中处理。</p>":""}<p>确认执行并记录本次动作？场景交互、触发条件与特殊裁定由玩家和DM完成。</p>` });
+        const confirmed = await foundry.applications.api.DialogV2.confirm({ window: { title: entry.name }, content: `<p>${entry.text}</p><p>确认执行并记录本次动作？场景交互、触发条件与特殊裁定由玩家和DM完成。</p>` });
         if (!confirmed || this.selection().choice?.key!==choice.key || !owned(actor)) return;
         if (entry.id === "prone") await setCondition(actor, "prone", true);
         if (entry.id === "stand") await setCondition(actor, "prone", false);
@@ -681,7 +683,7 @@ export class ThreeRCombatHud extends App {
           tokenId: token?.id ?? null
         });
       }
-      await postHudAction(actor,token,{label:entry.name,kind:entry.kind,detail:entry.id==="defense"&&!defenseApplied?`${entry.text} 本次仅声明，AC增益尚未自动施加。`:entry.text,
+      await postHudAction(actor,token,{label:entry.name,kind:entry.kind,detail:entry.text,
         declared:!defenseApplied && !["prone","stand"].includes(entry.id),context});
       this.status = entry.kind ? `${entry.name}已记录；动作次数仅提醒。` : `${entry.name}不扣动作提醒。`;
       this.refresh(); return;

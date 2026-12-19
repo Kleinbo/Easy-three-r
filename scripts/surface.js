@@ -22,7 +22,7 @@ function selectedActor() {
 }
 
 function shortTime(seconds) {
-  if (seconds == null) return "∞";
+  if (seconds == null) return "—";
   if (seconds <= 0) return "0";
   if (seconds >= 86400) return `${Math.ceil(seconds / 86400)}天`;
   if (seconds >= 3600) return `${Math.ceil(seconds / 3600)}时`;
@@ -41,7 +41,7 @@ function visibleEffects(actor) {
     const t = item.getFlag(MODULE_ID, "timer");
     const seconds = t ? remaining(t, now) : nativeBuffSeconds(item);
     const row = { key: item.uuid, name: item.name, img: item.img, kind: "增益",
-      time: seconds == null ? "未记录结束时间" : durationLabel(seconds), badge: seconds == null ? "—" : shortTime(seconds) };
+      time: seconds == null ? "未记录结束时间" : durationLabel(seconds), badge: shortTime(seconds) };
     result.push(row);
     effectEntries.set(row.key, { row, document: item, actor });
   }
@@ -56,7 +56,7 @@ function visibleEffects(actor) {
     const t = effect.getFlag(MODULE_ID, "timer") ?? nativeEffectTimer(effect);
     const seconds = t ? remaining(t, now) : null;
     const row = { key: effect.uuid, name: effect.name, img: effect.img, kind: "效果",
-      time: seconds == null ? "未记录结束时间" : durationLabel(seconds), badge: seconds == null ? "—" : shortTime(seconds) };
+      time: seconds == null ? "未记录结束时间" : durationLabel(seconds), badge: shortTime(seconds) };
     result.push(row);
     effectEntries.set(row.key, { row, document: effect, actor });
   }
@@ -171,9 +171,11 @@ async function openEffectCard(button, { pin = false } = {}) {
   try {
     const data = await effectCardData(entry);
     if (request !== cardRequest || activeEffectKey !== key) return;
-    card.innerHTML = await foundry.applications.handlebars.renderTemplate(
+    const html = await foundry.applications.handlebars.renderTemplate(
       `modules/${MODULE_ID}/templates/effect-card.hbs`, data
     );
+    if (request !== cardRequest) return;
+    card.innerHTML = html;
     positionEffectCard(button);
   } catch (error) {
     if (request !== cardRequest) return;
@@ -182,16 +184,14 @@ async function openEffectCard(button, { pin = false } = {}) {
   }
 }
 
-async function removeEffect(key) {
-  if (!game.user.isGM) return;
-  const entry = effectEntries.get(key);
-  const doc = entry?.document;
-  if (!doc) return;
+async function removeEffect(entry) {
+  const doc = entry.document;
   const confirmed = await foundry.applications.api.DialogV2.confirm({
     window: { title: "移除效果" },
     content: `<p>确定移除「${foundry.utils.escapeHTML(entry.row.name)}」吗？</p>`
   });
-  if (!confirmed) return;
+  if (!confirmed || !game.user.isGM || selectedActor()?.uuid !== entry.actor.uuid
+    || effectEntries.get(entry.row.key)?.document !== doc) return;
   if (doc.documentName === "Item" && doc.type === "buff") await doc.update({ "system.active": false });
   else if (doc.documentName === "ActiveEffect") await doc.delete();
   closeEffectCard();
@@ -265,9 +265,10 @@ function ensureEffectPanel() {
   });
   effectPanel.addEventListener("contextmenu", event => {
     const button = event.target.closest("[data-dwt-key]");
-    if (!button || !game.user.isGM || !effectEntries.get(button.dataset.dwtKey)?.document) return;
+    const entry = button && effectEntries.get(button.dataset.dwtKey);
+    if (!game.user.isGM || !entry?.document) return;
     event.preventDefault();
-    removeEffect(button.dataset.dwtKey).catch(console.error);
+    removeEffect(entry).catch(console.error);
   });
   document.addEventListener("pointerdown", event => {
     if (effectCard?.contains(event.target) || effectPanel?.contains(event.target)) return;
@@ -285,7 +286,13 @@ async function updateEffectPanel() {
   const panel = ensureEffectPanel();
   if (!panel) return;
   const actor = selectedActor();
-  if (!actor) { panel.hidden = true; activeActorUuid = null; closeEffectCard(); return; }
+  if (!actor) {
+    effectEntries.clear();
+    panel.hidden = true;
+    activeActorUuid = null;
+    closeEffectCard();
+    return;
+  }
   if (actor.uuid !== activeActorUuid) closeEffectCard();
   activeActorUuid = actor.uuid;
   const effects = visibleEffects(actor);

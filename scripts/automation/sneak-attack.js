@@ -5,6 +5,7 @@ import { hasVisibilityDetection, isOutlined, visibilitySightObstruction } from "
 // 3.5 SRD sneak attack: melee or ranged within 30 ft, target denied Dexterity
 // bonus or flanked, and not immune to precision damage.
 const key = item => item?.getFlag?.(MODULE_ID, "key") ?? item?.flags?.[MODULE_ID]?.key;
+const currentTargetIds = () => Array.from(game.user.targets ?? [], token => token.id);
 export const conditions = actor => actor?.system?.attributes?.conditions ?? {};
 const attacks = new Set(["mwak", "rwak"]);
 const active = item => effectIsActive(item)
@@ -38,11 +39,12 @@ export function actorToken(actor, savedId) {
   const tokens = canvas.tokens?.placeables ?? [];
   if (savedId) return tokens.find(t => t.id === savedId && t.actor?.uuid === actor.uuid) ?? null;
   if (actor.token) return tokens.find(t => t.id === actor.token.id) ?? null;
-  const matching = tokens.filter(t => t.actor?.uuid === actor.uuid || t.actor?.id === actor.id);
+  let matching = tokens.filter(t => actor.uuid && t.actor?.uuid === actor.uuid);
+  if (!matching.length && actor.id) matching = tokens.filter(t => t.actor?.id === actor.id);
   const controlled = matching.filter(t => t.controlled);
   if (controlled.length === 1) return controlled[0];
   if (matching.length === 1) return matching[0];
-  if (!matching.length) {
+  if (!matching.length && actor.name && game.user.isGM) {
     // Unlinked NPC tokens carry synthetic actors. When a GM rolls from the
     // prototype actor in the sidebar, fall back to a uniquely matching token.
     const named = tokens.filter(t => t.actor?.name === actor.name);
@@ -140,10 +142,6 @@ export function armed(item) {
     return equipped && !weapon.system?.melded && weapon.system?.weaponSubtype !== "ranged"
       && (!item.system?.actionType || item.system.actionType === "mwak");
   }
-  if (item.type === "weapon") {
-    const equipped = npc || Boolean(item.system?.equipped);
-    return equipped && item.system?.weaponSubtype !== "ranged";
-  }
   if (item.type !== "attack" || item.system?.actionType !== "mwak") return false;
   if (item.system?.attackType === "natural") return true;
   const unarmed = ["unarmed", "unarmedstrike", "unarmed strike"]
@@ -157,7 +155,7 @@ export function threatens(source, target, item = null) {
   if (incapacitated(source.actor)) return { value: false, reason: "不能行动，不能威胁目标" };
   const d = distance(source, target);
   if (d == null) return { value: null, reason: "无法确认距离：地图单位或双方高差需确认" };
-  if (conditions(source.actor).blind && !blindsight(source, target)) {
+  if (conditions(source.actor).blind && !blindsight(source, d)) {
     return { value: false, reason: "目盲且没有能感知目标的盲视" };
   }
   const choices = item ? [item] : source.actor.items.filter(i =>
@@ -317,8 +315,7 @@ function detectionVisibility(observer, target, ids) {
   return checked ? false : null;
 }
 
-function blindsight(observer, target) {
-  const d = distance(observer, target);
+function blindsight(observer, d) {
   if (d == null) return false;
   const range = Number(observer.actor.system?.attributes?.senses?.blindsight) || 0;
   const unit = feetUnit();
@@ -327,25 +324,23 @@ function blindsight(observer, target) {
       m.id === "blindSight" && m.enabled && Number(m.range) > 0 && d <= Number(m.range) / unit));
 }
 
-function detectsInvisible(observer, target) {
+function detectsInvisible(observer, target, d) {
   if (!clearLine(observer, target)) return false;
-  const d = distance(observer, target);
-  if (d == null) return false;
   if (hasVisibilityDetection(observer.actor, "seeInvisibility")
     || hasVisibilityDetection(observer.actor, "trueSeeing")) return true;
   const senses = observer.actor.system?.attributes?.senses ?? {};
-  if ([senses.blindsight, senses.truesight].some(r => Number(r) > 0 && d <= Number(r))) return true;
-  if (blindsight(observer, target)) return true;
+  if (d != null && [senses.blindsight, senses.truesight].some(r => Number(r) > 0 && d <= Number(r))) return true;
+  if (blindsight(observer, d)) return true;
   const modes = detectionModes(observer).filter(m => m.id === "seeInvisibility" && m.enabled);
   return modes.length ? detectionVisibility(observer, target, ["seeInvisibility"]) : false;
 }
 
-export function sight(source, target) {
+export function sight(source, target, d = distance(source, target)) {
   if (!clearLine(source, target)) return { value: false, reason: "墙壁阻挡视线" };
-  if (blindsight(source, target)) return { value: true };
+  if (blindsight(source, d)) return { value: true };
   if (conditions(source.actor).blind) return { value: false, reason: "攻击者目盲，不能看清要害" };
   if (conditions(target.actor).invisible && !isOutlined(target.actor)) {
-    const detection = detectsInvisible(source, target);
+    const detection = detectsInvisible(source, target, d);
     if (detection !== true) {
       return {
         value: detection,
@@ -376,10 +371,10 @@ function firstTurn(target) {
     && combat.turns.indexOf(combatant) > combat.turn);
 }
 
-export function deniedDex(source, target) {
+export function deniedDex(source, target, d = distance(source, target)) {
   const c = conditions(target.actor);
   if (["helpless", "paralyzed", "stunned", "unconscious", "pinned", "cowering"].some(k => c[k])
-    || (c.blind && !blindsight(target, source))
+    || (c.blind && !blindsight(target, d))
     || flag(target.actor, "loseDexToAC")) return "目标失去敏捷防御";
   // 3.5 grappling denies Dexterity only against creatures outside that grapple.
   if (c.grappled && !conditions(source.actor).grappled) return "目标正被他人擒抱";
@@ -387,7 +382,7 @@ export function deniedDex(source, target) {
     return "目标措手不及／尚未轮到首次行动";
   }
   if (!uncanny(target.actor) && conditions(source.actor).invisible && !isOutlined(source.actor)) {
-    const detection = detectsInvisible(target, source);
+    const detection = detectsInvisible(target, source, d);
     if (detection === null) return { pending: true, reason: "目标有识破隐形能力，但其视野未启用，待GM裁定" };
     if (detection === false) return "目标不能看见隐形攻击者";
   }
@@ -402,7 +397,7 @@ export function evaluateSneak(item, context = {}) {
   };
   const stop = (reason, pending = false) => ({ ...result, reason, pending });
   if (!supported(item)) return stop("本次不是带伤害的武器攻击");
-  const targetIds = context.targetIds ?? [...game.user.targets].map(t => t.id);
+  const targetIds = context.targetIds ?? currentTargetIds();
   if (targetIds.length !== 1) return stop("请只指定一个目标；多目标攻击须分别结算", true);
   const source = actorToken(actor, context.sourceId);
   const target = canvas.tokens?.get?.(targetIds[0])
@@ -442,7 +437,7 @@ export function evaluateSneak(item, context = {}) {
     f = { value: null, reason: "自动夹击判定发生程序错误", error: true };
   }
   result.flanking = f.value === true;
-  result.flankingReason = f.reason ?? (item.system.actionType === "rwak" ? "远程攻击不获得夹击加值" : "未形成夹击");
+  result.flankingReason = f.reason;
   result.flankingPending = f.value === null;
   result.flankingError = Boolean(f.error);
   if (mode === "off") return stop("本次关闭偷袭");
@@ -464,7 +459,7 @@ export function evaluateSneak(item, context = {}) {
     const inherent = Boolean(item.system.nonLethal || item.system.nonLethalNoPenalty);
     if (context.nonLethal && !inherent) return stop("致命武器改作非致命攻击不能偷袭");
     const concealment = Number(target.actor.system?.attributes?.concealment?.total) || 0;
-    if (concealment >= 1 && !blindsight(source, target)) return stop("3R偷袭不能对隐蔽目标使用");
+    if (concealment >= 1 && !blindsight(source, d)) return stop("3R偷袭不能对隐蔽目标使用");
     const type = target.actor.system?.attributes?.creatureType;
     if (elemental(target.actor) || ["undead", "construct", "ooze", "plant"].includes(type)) {
       return stop("3R规则下该生物类型免疫偷袭");
@@ -473,17 +468,17 @@ export function evaluateSneak(item, context = {}) {
     if (target.actor.system?.combinedResistances?.some(r => r.uid === "damage-precision" && r.immunity)) {
       return stop("目标免疫精准伤害");
     }
-    const visible = sight(source, target);
+    const visible = sight(source, target, d);
     if (visible.value !== true) return stop(visible.reason, visible.value === null);
     if ((visible.concealment ?? 0) > 0) {
-      return stop(visible.reason || "目标处于隐蔽状态", false);
+      return stop(visible.reason, false);
     }
-    const denial = deniedDex(source, target);
+    const denial = deniedDex(source, target, d);
     if (denial?.pending && !result.flanking) return stop(denial.reason, true);
     if (typeof denial === "string" || result.flanking) {
       return { ...result, eligible: true, reason: typeof denial === "string" ? denial : f.reason };
     }
-    return stop(f.reason ?? "目标既未被夹击，也未失去敏捷防御", f.value === null);
+    return stop(f.reason, f.value === null);
   } catch (error) {
     console.error(MODULE_ID, "偷袭判定程序错误", error);
     return { ...stop("自动偷袭判定发生程序错误，本次未加入偷袭伤害", true), error: true };
@@ -544,7 +539,7 @@ const dialogAttacks = new WeakMap();
 const attackForms = new WeakMap();
 
 function attackDialog(app, html) {
-  const root = html?.[0] ?? html;
+  const root = html?.nodeType === 1 ? html : html?.[0] ?? html;
   const form = root?.matches?.("form.attack-form") ? root : root?.querySelector?.("form.attack-form");
   if (!form) return;
   let context = dialogAttacks.get(app);
@@ -573,7 +568,7 @@ function attackDialog(app, html) {
   const refresh = () => {
     const rawTargets = form.querySelector('[name="target-ids"]')?.value ?? "";
     const targetIds = rawTargets.trim() ? rawTargets.split(";").filter(Boolean)
-      : [...game.user.targets].map(t => t.id);
+      : currentTargetIds();
     let result;
     try {
       result = evaluateSneak(item, {
@@ -586,7 +581,7 @@ function attackDialog(app, html) {
     }
     box.checked = Boolean(result.flanking);
     box.title = result.flankingReason
-      ?? "自动判断夹击；可使用原有勾选指定本次夹击，偷袭仍检查其他条件";
+      || "自动判断夹击；可使用原有勾选指定本次夹击，偷袭仍检查其他条件";
     note.textContent = `夹击判定：${result.flanking ? "已勾选" : "未勾选"}${result.flankingReason ? ` — ${result.flankingReason}` : ""}`;
   };
   form.addEventListener("change", event => {
@@ -625,14 +620,14 @@ export async function installSneakRules() {
   const rollAttack = ItemUse.prototype.rollAttack;
   ItemUse.prototype.rollAttack = function(fullAttack, form, temporaryItem, actor, data, ...rest) {
     if (!supported(this.item)) return rollAttack.call(this, fullAttack, form, temporaryItem, actor, data, ...rest);
-    const root = form?.[0] ?? form;
+    const root = form?.nodeType === 1 ? form : form?.[0] ?? form;
     const attackForm = root?.matches?.("form.attack-form") ? root : root?.querySelector?.("form.attack-form");
     const state = attackForms.get(attackForm);
     const rawIds = root?.querySelector?.('[name="target-ids"]')?.value ?? "";
     const copy = foundry.utils.deepClone(data);
     copy.threeRSneak = {
       sourceId: state?.sourceId ?? actorToken(actor)?.id,
-      targetIds: rawIds.trim() ? rawIds.split(";").filter(Boolean) : [...game.user.targets].map(t => t.id),
+      targetIds: rawIds.trim() ? rawIds.split(";").filter(Boolean) : currentTargetIds(),
       nonLethal: Boolean(root?.querySelector?.('[name="nonLethal"]')?.checked),
       mode: "auto",
       flanking: state ? state.flanking : root?.querySelector?.('[name="flanking"]')?.checked ? true : undefined
@@ -679,7 +674,8 @@ export async function installSneakRules() {
     });
   });
   Hooks.on("updateCombat", (combat, change) => {
-    if (game.users.activeGM?.id !== game.user.id || !("round" in change || "turn" in change)) return;
+    // D35E also emits updateCombat with the current combatant (possibly null) after removing buffs.
+    if (game.users.activeGM?.id !== game.user.id || !change || !("round" in change || "turn" in change)) return;
     if (!combat.started) {
       if (combat.getFlag(MODULE_ID, "sneakInitiative")) {
         combat.unsetFlag(MODULE_ID, "sneakInitiative").catch(error => console.error(MODULE_ID, error));

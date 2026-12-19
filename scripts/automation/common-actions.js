@@ -46,16 +46,14 @@ export async function applyCommonAction(actor, actionId) {
     }));
     return true;
   }
-  if (actionId === "charge") {
-    // 3R: charge gives +2 on the attack (native dialog) and -2 AC until next turn.
-    await replaceTimedBuff(actor, timedBuffData({
-      name: "冲锋",
-      key: "common-charge",
-      seconds: ROUND_SECONDS,
-      changes: [["-2", "ac", "ac", "penalty"]],
-      description: "<p>冲锋：攻击检定 +2 由 D35E 原生攻击窗口结算；AC 受到 -2 减值，持续至下一轮。</p>"
-    }));
-    return true;
-  }
-  return false;
+  // The action allowlist above leaves only charge here.
+  // 3R: charge gives +2 on the attack (native dialog) and -2 AC until next turn.
+  await replaceTimedBuff(actor, timedBuffData({
+    name: "冲锋",
+    key: "common-charge",
+    seconds: ROUND_SECONDS,
+    changes: [["-2", "ac", "ac", "penalty"]],
+    description: "<p>冲锋：攻击检定 +2 由 D35E 原生攻击窗口结算；AC 受到 -2 减值，持续至下一轮。</p>"
+  }));
+  return true;
 }

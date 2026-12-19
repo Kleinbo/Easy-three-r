@@ -5,13 +5,12 @@ import { isOutlined } from "./visibility.js";
 const ATTACK_TYPES = new Set(["mwak", "rwak", "msak", "rsak"]);
 const MELEE_TYPES = new Set(["mwak", "msak"]);
 const RANGED_TYPES = new Set(["rwak", "rsak"]);
-const SUPPORTED = new Set(["mwak", "rwak", "msak", "rsak"]);
 const DEFENSE_CONTEXT_TTL = 120000;
 
 const defenseContexts = new Map();
 
 export const tacticalConditions = {
-  supported: item => Boolean(item?.actor && item.hasAttack && SUPPORTED.has(item.system?.actionType)),
+  supported: item => Boolean(item?.actor && item.hasAttack && ATTACK_TYPES.has(item.system?.actionType)),
   context: tacticalContext,
   prepareAttack: prepareTacticalAttack,
   finishAttack: finishTacticalAttack,
@@ -57,6 +56,7 @@ export function tacticalContext(item, { sourceId = null, targetIds = [], hasForm
     return {
       tokenId: target.id,
       actorId: target.actor.id,
+      actorUuid: target.actor.uuid,
       targetInvisible,
       attackerCannotSeeTarget: targetInvisible && sightToTarget.value === false,
       targetCannotSeeAttacker,
@@ -167,7 +167,7 @@ function recordDefenseContexts(context) {
   if (!context) return;
   const now = Date.now();
   for (const target of context.targets) {
-    defenseContexts.set(target.actorId, {
+    defenseContexts.set(target.actorUuid, {
       context,
       tokenId: target.tokenId,
       timestamp: now
@@ -176,10 +176,10 @@ function recordDefenseContexts(context) {
 }
 
 function defenseContextFor(actor) {
-  const record = defenseContexts.get(actor?.id);
+  const record = defenseContexts.get(actor.uuid);
   if (!record) return null;
   if (Date.now() - record.timestamp > DEFENSE_CONTEXT_TTL) {
-    defenseContexts.delete(actor.id);
+    defenseContexts.delete(actor.uuid);
     return null;
   }
   return record.context;
@@ -209,11 +209,11 @@ export async function installTacticalRules() {
     if (!tacticalConditions.supported(this.item)) {
       return rollAttack.call(this, fullAttack, form, temporaryItem, actor, data, ...rest);
     }
-    const root = form?.[0] ?? form;
+    const root = form?.nodeType === 1 ? form : form?.[0] ?? form;
     const rawTargets = root?.querySelector?.('[name="target-ids"]')?.value ?? "";
     const targetIds = rawTargets.trim()
       ? rawTargets.split(";").filter(Boolean)
-      : [...game.user.targets].map(token => token.id);
+      : [...(game.user.targets ?? [])].map(token => token.id);
     const context = tacticalContext(this.item, {
       sourceId: actorToken(actor)?.id,
       targetIds,

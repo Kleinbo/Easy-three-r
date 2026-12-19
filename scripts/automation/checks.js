@@ -1,5 +1,16 @@
-const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+import { escapeHtml } from "../constants.js";
+
+// D35E may supply numeric strings. Blank or missing totals are not zero rolls.
+export function rollNumber(value) {
+  if (typeof value === "number") return value;
+  return typeof value === "string" && value.trim() ? Number(value) : NaN;
+}
+
+export function damageRollTotal(rolls) {
+  if (!Array.isArray(rolls) || !rolls.length) return null;
+  const total = rolls.reduce((sum, entry) => sum + rollNumber(entry?.roll?.total), 0);
+  return Number.isFinite(total) ? total : null;
+}
 
 const numberOr = (value, fallback = 0) => {
   const number = Number(value);

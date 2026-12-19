@@ -64,7 +64,7 @@ export class HudStore {
     const end = order.indexOf(to);
     if (start < 0 || end < 0) return;
     order.splice(start, 1);
-    order.splice(order.indexOf(to), 0, from);
+    order.splice(end, 0, from);
     layout.order = order;
     this.save();
   }

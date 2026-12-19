@@ -2,7 +2,6 @@ import { D35ECombatTracker } from "../../../systems/D35E/module/combat/combat-tr
 import { MODULE_ID, nativeBuffSeconds, nativeEffectTimer, remaining, durationLabel } from "./time.mjs";
 
 function effectBadges(actor) {
-  if (!actor) return [];
   const now = game.time.worldTime;
   const activeBuffs = [...actor.items].filter(item => item.type === "buff" && item.system?.active);
   const buffUuids = new Set(activeBuffs.map(item => item.uuid));

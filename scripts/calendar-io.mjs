@@ -59,7 +59,7 @@ function simpleCalendarConfig(source, fileName) {
     throw new Error("Simple Calendar 文件没有完整的月份和星期数据。");
   }
   const interval = source.leapYear?.rule === "custom" ? Number(source.leapYear.customMod) : 0;
-  const hasLeapDays = months.some(month => month.numberOfLeapYearDays !== month.numberOfDays);
+  const hasLeapDays = months.some(month => (month.numberOfLeapYearDays ?? month.numberOfDays) !== month.numberOfDays);
   if (hasLeapDays && (!integer(interval, 2, 10000))) {
     throw new Error("该 Simple Calendar 的闰年规则无法转换为 Foundry 14 的固定闰年间隔。");
   }
@@ -128,7 +128,7 @@ function simpleCalendarNotes(notes) {
   return { events, skipped };
 }
 
-export function readCalendarFile(data, fileName) {
+export function readCalendarFile(data, fileName = "") {
   if (!data || typeof data !== "object") throw new Error("这不是日历 JSON 对象。");
   if (data.format === FORMAT && data.version === 1) {
     if (!Array.isArray(data.events) || data.events.length > MAX_EVENTS) throw new Error("记录列表无效或超过 5000 条。");
@@ -138,7 +138,7 @@ export function readCalendarFile(data, fileName) {
       events: validateEventDates(data.events.map((entry, index) => normalizeEvent(entry, index + 1)), calendar), skipped: 0
     };
   }
-  if (data.calendar?.months && Array.isArray(data.notes)) {
+  if (Array.isArray(data.calendar?.months) && (data.notes == null || Array.isArray(data.notes))) {
     const parsed = simpleCalendarNotes(data.notes);
     const calendar = simpleCalendarConfig(data.calendar, fileName);
     return {

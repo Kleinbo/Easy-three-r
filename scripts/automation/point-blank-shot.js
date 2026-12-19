@@ -111,7 +111,7 @@ export function applyPointBlankShotDamage(item, options = {}) {
   if (!hasPointBlankShot(actor) || !isRangedAttack(item)) return false;
   const target = damageTarget(item);
   const source = actorToken(actor);
-  if (!target || !source) return false;
+  if (!target || !source || target.id === source.id) return false;
   const feet = distance(source, target);
   if (feet === null || feet > RANGE_FEET + EPSILON) return false;
   // A plain string is concatenated into the first damage part by D35E.

@@ -1,4 +1,5 @@
-import { MODULE_ID } from "../constants.js";
+import { rollNumber } from "./checks.js";
+import { escapeHtml, MODULE_ID } from "../constants.js";
 
 /**
  * D35E savings throw types that carry a damage outcome.
@@ -15,9 +16,6 @@ const SHORT_SAVE_TYPES = Object.freeze({
   ref: "reflexnegates",
   will: "willnegates"
 });
-
-const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
 
 export function normalizeSaveType(type) {
   const raw = String(type ?? "").trim().toLowerCase();
@@ -61,21 +59,24 @@ export function parseAttackCard(message) {
   const flags = message?.flags?.D35E ?? message?.getFlag?.("D35E") ?? {};
   if (!String(flags.template ?? "").endsWith("attack-roll.html")) return null;
   const data = flags.chatTemplateData ?? {};
+  const templateId = data.measureId || message.flags?.[MODULE_ID]?.areaTemplateId;
+  if (typeof templateId !== "string" || !templateId.trim()) return null;
+  if (!Array.isArray(data.targets) || !data.targets.length || data.targets.some(target => !target?.id)) return null;
   const dc = data.dc;
-  if (!dc || !(Number(dc.dc) > 0) || !dc.type) return null;
+  if (!dc || !Number.isFinite(rollNumber(dc.dc)) || rollNumber(dc.dc) <= 0 || !dc.type) return null;
   const attacks = Array.isArray(data.attacks) ? data.attacks : [];
-  const attack = attacks.find(candidate =>
-    Array.isArray(candidate?.cards) &&
-    candidate.cards.some(card => card?.action === "applyDamage")
-  );
-  if (!attack) return null;
-  return { data, dc, attack };
+  for (const attack of attacks) {
+    if (!Array.isArray(attack?.cards)) continue;
+    const card = attack.cards.find(candidate => candidate?.action === "applyDamage");
+    if (card) return { data, dc, attack, card };
+  }
+  return null;
 }
 
 function resolveTargetActors(data) {
   const actors = [];
   const seen = new Set();
-  for (const target of data.targets ?? []) {
+  for (const target of data.targets) {
     const token = canvas.tokens?.get?.(target.id) ??
       canvas.tokens?.placeables?.find(placeable =>
         placeable.id === target.id || placeable.document?.id === target.id
@@ -186,7 +187,7 @@ async function applyDamageToTarget(actor, attack, card, { half, attackerId }) {
 
 function isPrimaryGM() {
   return Boolean(game.user?.isGM) &&
-    (!game.users?.activeGM || game.users.activeGM.id === game.user.id);
+    game.users?.activeGM?.id === game.user.id;
 }
 
 function whisperRecipients(authorId) {
@@ -213,8 +214,7 @@ async function postSummary({ itemName, dc, outcomes, authorId }) {
 }
 
 async function processAreaCard(message, parsed) {
-  if (!isPrimaryGM()) return null;
-  const { data, dc, attack } = parsed;
+  const { data, dc, attack, card } = parsed;
   const saveType = normalizeSaveType(dc.type);
   if (!saveType) {
     ui.notifications?.warn?.(`Easy 3R：无法识别豁免类型“${dc.type}”，已跳过范围伤害自动化。`);
@@ -225,9 +225,7 @@ async function processAreaCard(message, parsed) {
     ui.notifications?.warn?.("Easy 3R：范围伤害卡没有可用的目标 Token，未自动结算。");
     return null;
   }
-  const card = attack.cards.find(candidate => candidate?.action === "applyDamage");
-  if (!card) return null;
-  const dcValue = Number(dc.dc);
+  const dcValue = rollNumber(dc.dc);
   const itemName = data.item?.name ?? "范围效果";
   const rollMode = game.settings?.get?.("core", "rollMode") ?? "gmroll";
   const outcomes = [];
@@ -244,7 +242,11 @@ async function processAreaCard(message, parsed) {
       outcomes.push({ name, error: `豁免失败：${error?.message ?? String(error)}` });
       continue;
     }
-    if (!roll) {
+    if (!isPrimaryGM()) {
+      outcomes.push({ name, error: "主GM已切换，请手动核对剩余目标" });
+      break;
+    }
+    if (!Number.isFinite(rollNumber(roll?.total))) {
       outcomes.push({ name, error: "豁免未完成" });
       continue;
     }

@@ -44,7 +44,7 @@ async function restWithClock(actor, health, daily, care, invoke, requester = nul
       { action: "recover", label: "仅恢复：时间已由DM处理", callback: () => "recover" }
     ]
   });
-  if (!choice) return { completed: false, cancelled: true };
+  if (!choice || game.users.activeGM?.id !== game.user.id) return { completed: false, cancelled: true };
   const start = game.time.worldTime;
   if (choice === "new") await game.time.advance(8 * 3600);
   await game.modules.get(MODULE_ID)?.api?.processExpirations?.();
@@ -90,7 +90,7 @@ export function installRestSync() {
     if (typeof data.id !== "string" || typeof data.uuid !== "string" || typeof data.sender !== "string") return;
     processed.add(data.id);
     if (processed.size > 128) processed.delete(processed.values().next().value);
-    requestQueue = requestQueue.catch(() => {}).then(async () => {
+    requestQueue = requestQueue.then(async () => {
       let completed = false;
       try {
         const requester = game.users.get(data.sender), actor = await fromUuid(data.uuid);
@@ -100,6 +100,6 @@ export function installRestSync() {
         completed = result.completed;
       } catch (error) { ui.notifications.error(`休息未完成：${error.message}`); }
       game.socket.emit(channel, { type: "rest-result", id: data.id, receiver: data.sender, gm: game.user.id, completed });
-    });
+    }).catch(error => console.error(`${MODULE_ID}: 休息回执发送失败`, error));
   });
 }

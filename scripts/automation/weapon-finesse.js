@@ -1,3 +1,4 @@
+import { rollNumber } from "./checks.js";
 import { MODULE_ID } from "../constants.js";
 import { effectIsActive } from "./effects.js";
 
@@ -56,7 +57,9 @@ export function applyWeaponFinesse(item, data, options = {}) {
   const weapon = weaponFor(item);
   if (!isFinesseableWeapon(weapon, data.item)) return false;
   if (!hasUsableWeaponFinesse(actor)) return false;
-  if (Number(data.abilities?.dex?.mod ?? 0) <= Number(data.abilities?.str?.mod ?? 0)) return false;
+  const dex = rollNumber(data.abilities?.dex?.mod);
+  const str = rollNumber(data.abilities?.str?.mod);
+  if (!Number.isFinite(dex) || !Number.isFinite(str) || dex <= str) return false;
   data.item.ability.attack = "dex";
   const penalty = shieldCheckPenalty(actor);
   if (penalty) {

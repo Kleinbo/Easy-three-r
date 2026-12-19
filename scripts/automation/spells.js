@@ -1,8 +1,6 @@
-import { MODULE_ID, ROUND_SECONDS } from "../constants.js";
+import { delegation, requestSource, approve } from "./delegation.js";
+import { escapeHtml, MODULE_ID, ROUND_SECONDS } from "../constants.js";
 import { timedBuffData, replaceTimedBuff } from "./effects.js";
-
-const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
 
 const normalizeName = value => String(value ?? "").trim().toLowerCase()
   .normalize("NFKD").replace(/\([^)]*\)|（[^）]*）/g, "")
@@ -30,19 +28,17 @@ export const SPELL_EFFECTS = Object.freeze([
     id: "bless", name: "祝福术", aliases: ["Bless", "祝福术", "祝福"],
     target: "targets", duration: minutes,
     changes: [
-      ["1", "attack", "attack", "morale"],
-      ["1", "savingThrows", "allSavingThrows", "morale"]
+      ["1", "attack", "attack", "morale"]
     ],
-    note: "仅对目标列表中的盟友施加；对抗恐惧的额外效果与目标上限由DM核对。"
+    note: "仅用于盟友。对抗恐惧的豁免另加 +1 士气加值，由 DM 核对。"
   },
   {
     id: "bane", name: "灾祸术", aliases: ["Bane", "灾祸术"],
     target: "targets", duration: minutes,
     changes: [
-      ["-1", "attack", "attack", "morale"],
-      ["-1", "savingThrows", "allSavingThrows", "morale"]
+      ["-1", "attack", "attack", "penalty"]
     ],
-    note: "应只对受影响的敌人施加；目标上限由DM核对。"
+    note: "仅用于受影响的敌人。对抗恐惧的豁免另减 1，由 DM 核对。"
   },
   {
     id: "shield", name: "护盾术", aliases: ["Shield", "护盾术"],
@@ -67,7 +63,7 @@ export const SPELL_EFFECTS = Object.freeze([
   {
     id: "shield-of-faith", name: "虔诚护盾", aliases: ["Shield of Faith", "虔诚护盾"],
     target: "target", duration: minutes,
-    changes: [["2", "ac", "ac", "deflection"]]
+    changes: cl => [[String(Math.min(5, 2 + Math.floor(cl / 6))), "ac", "ac", "deflection"]]
   },
   {
     id: "magic-weapon", name: "魔化武器", aliases: ["Magic Weapon", "魔化武器", "魔法武器"],
@@ -94,7 +90,7 @@ export const SPELL_EFFECTS = Object.freeze([
     id: "divine-favor", name: "神恩", aliases: ["Divine Favor", "神恩", "圣恩"],
     target: "self", duration: fixed(60),
     changes: cl => {
-      const bonus = Math.min(3, Math.max(1, Math.floor(cl / 3) + 1));
+      const bonus = Math.min(3, Math.max(1, Math.floor(cl / 3)));
       return [
         [String(bonus), "attack", "attack", "luck"],
         [String(bonus), "damage", "wdamage", "luck"]
@@ -177,16 +173,15 @@ export const SPELL_EFFECTS = Object.freeze([
     id: "aid", name: "援助术", aliases: ["Aid", "援助术", "援助"],
     target: "targets", duration: minutes,
     changes: [
-      ["1", "attack", "attack", "morale"],
-      ["1", "savingThrows", "allSavingThrows", "morale"]
+      ["1", "attack", "attack", "morale"]
     ],
-    note: "临时生命值（1d8+施法者等级，最高+10）未自动加入生命值，由DM核对。"
+    note: "对抗恐惧的豁免另加 +1 士气加值。临时生命值（1d8+施法者等级，最高+10）未自动加入生命值，由DM核对。"
   },
   {
     id: "barkskin", name: "树皮术", aliases: ["Barkskin", "树皮术"],
     target: "target", duration: tensOfMinutes,
     changes: cl => {
-      const bonus = Math.min(5, Math.max(2, Math.floor(cl / 3) + 2));
+      const bonus = Math.min(5, Math.max(2, Math.floor(cl / 3) + 1));
       return [[String(bonus), "ac", "nac", "enh"]];
     }
   },
@@ -304,19 +299,15 @@ async function postSpellSummary({ spellName, results, failures, requesterId }) {
     ...results.map(result => `<li>${escapeHtml(result.actorName)}：${escapeHtml(result.effect)}，持续约${Math.round(result.seconds / ROUND_SECONDS)}轮</li>`),
     ...failures.map(failure => `<li>施加失败（${escapeHtml(failure.actorName)}）：${escapeHtml(failure.error)}</li>`)
   ];
-  if (!rows.length) return;
   await ChatMessage.create({
     whisper: whisperRecipients(requesterId),
     content: `<p><strong>Easy 3R 法术效果自动化</strong>：${escapeHtml(spellName)}</p><ul>${rows.join("")}</ul>`
   });
 }
 
-async function applySpellJobs(jobs, { spellName, requesterId, requestName }) {
+async function applySpellJobs(jobs, { def, spellName, requesterId, failures = [] }) {
   const results = [];
-  const failures = [];
   for (const job of jobs) {
-    const def = SPELLS_BY_ID.get(job.spellId);
-    if (!def) continue;
     const actor = await actorByUuid(job.actorUuid);
     if (!actor?.createEmbeddedDocuments) {
       failures.push({ actorName: job.actorName ?? job.actorUuid, error: "角色不存在或不可写" });
@@ -331,7 +322,7 @@ async function applySpellJobs(jobs, { spellName, requesterId, requestName }) {
     }
   }
   await postSpellSummary({
-    spellName: spellName || requestName || "法术",
+    spellName: spellName || def.name,
     results, failures, requesterId
   });
   return { results, failures };
@@ -357,7 +348,7 @@ async function dispatchSpellCast({ def, caster, item, targetActors, cl, spellNam
   const activeGM = game.users?.activeGM;
   if (activeGM && activeGM.id !== game.user?.id) {
     game.socket?.emit?.(`module.${MODULE_ID}`, {
-      type: "castSpell", jobs, spellName, requesterId: game.user.id
+      type: "castSpell", jobs, itemId: item.id, ...delegation(caster)
     });
     return { results: [], failures: [], delegated: true };
   }
@@ -371,10 +362,9 @@ async function dispatchSpellCast({ def, caster, item, targetActors, cl, spellNam
       else failures.push({ actorName: job.actorName, error: "当前玩家没有目标角色所有权" });
     }
   }
-  const outcome = await applySpellJobs(localJobs, {
-    spellName, requesterId: game.user?.id
+  return applySpellJobs(localJobs, {
+    def, spellName, requesterId: game.user?.id, failures
   });
-  return { ...outcome, failures: [...(outcome.failures ?? []), ...failures] };
 }
 
 let installed = false;
@@ -383,11 +373,29 @@ export async function installSpellAutomation() {
   if (installed) return;
   const { ItemUse } = await import("../../../../systems/D35E/module/item/extensions/use.js");
   installed = true;
-  game.socket?.on?.(`module.${MODULE_ID}`, payload => {
-    if (payload?.type !== "castSpell" || game.users?.activeGM?.id !== game.user?.id) return;
-    applySpellJobs(payload.jobs ?? [], {
-      spellName: payload.spellName, requesterId: payload.requesterId
-    }).catch(error => console.error(`${MODULE_ID} 法术效果自动施加失败`, error));
+  game.socket?.on?.(`module.${MODULE_ID}`, async payload => {
+    if (payload?.type !== "castSpell") return;
+    try {
+      const caster = await requestSource(payload);
+      const item = caster?.items.get(payload.itemId);
+      const def = item?.type === "spell" && findSpellEffect(item);
+      if (!def || !Array.isArray(payload.jobs) || payload.jobs.length > 100) return;
+      const targets = [];
+      for (const uuid of new Set(payload.jobs.map(job => job.actorUuid))) {
+        const target = await actorByUuid(uuid);
+        if (target?.documentName !== "Actor") return;
+        targets.push(target);
+      }
+      const cl = spellCasterLevel(item, caster);
+      const jobs = spellTargetUuids(def, caster, targets).map(actorUuid => ({
+        actorUuid, spellId: def.id, cl, casterName: caster.name
+      }));
+      const names = jobs.map(job => targets.find(t => t.uuid === job.actorUuid)?.name ?? job.actorUuid);
+      if (!jobs.length || !await approve(payload, caster, `对 ${names.join("、")} 施加 ${def.name}（CL ${cl}）`)) return;
+      await applySpellJobs(jobs, { def, spellName: def.name, requesterId: payload.requesterId });
+    } catch (error) {
+      console.error("Easy 3R 法术委托失败", error);
+    }
   });
   const originalUseSpell = ItemUse.prototype.useSpell;
   ItemUse.prototype.useSpell = async function(ev, options = {}, actor = null) {
@@ -396,8 +404,10 @@ export async function installSpellAutomation() {
     const caster = actor ?? usedItem.actor;
     const targetActors = [...(game.user?.targets ?? [])]
       .map(token => token?.actor).filter(Boolean);
-    const result = await originalUseSpell.call(this, ev, options, actor);
-    if (!def || !caster || !result) return result;
+    if (!def || !caster) return originalUseSpell.call(this, ev, options, actor);
+    const { result, cast } = await captureSpellCast(this, usedItem, caster,
+      () => originalUseSpell.call(this, ev, options, actor));
+    if (!cast) return result;
     try {
       const cl = spellCasterLevel(usedItem, caster);
       await dispatchSpellCast({
@@ -415,3 +425,30 @@ export const spellRuleHelpers = {
   findSpellEffect, spellCasterLevel, spellChanges, spellDuration,
   spellEffectSpec, spellTargetUuids, applySpellEffect
 };
+
+export async function captureSpellCast(use, usedItem, caster, invoke) {
+  // D35E 3.1.x returns undefined for both cancelled and completed attack spells.
+  // Capture the matching local card, including at-will casts without charge changes.
+  const before = Number(use.item.charges);
+  let rolled = false, failed = false;
+  const hook = Hooks.on("preCreateChatMessage", message => {
+    const flags = message.flags?.D35E;
+    const data = flags?.chatTemplateData;
+    if (!data || data.actor?.id !== caster.id || data.item?.id !== usedItem.id) return;
+    if (data.spellFailureSuccess === false && game.settings?.get("D35E", "fizzleSpellOnArcaneFailure") !== false) failed = true;
+    if (flags.template?.endsWith("attack-roll.html")) rolled = true;
+  });
+  let result;
+  try {
+    result = await invoke();
+  } finally {
+    Hooks.off?.("preCreateChatMessage", hook);
+  }
+  const after = Number(use.item.charges);
+  const spent = Number.isFinite(before) && Number.isFinite(after) && after < before;
+  if (failed || result === false || result?.wasRolled === false || result?.rolled === false ||
+      !(rolled || spent || result === true || result?.documentName === "ChatMessage" || result?.wasRolled === true || result?.rolled === true)) {
+    return { result, cast: false };
+  }
+  return { result, cast: true };
+}
