@@ -69,6 +69,11 @@ test("第四批·变形物品识别", () => {
   a.equal(classAbilityKind(item("feat", "超微型变身Fine Wild Shape", "4982l5kt4fzgBgY7")), "wild-shape-fine");
   a.equal(classAbilityKind(item("feat", "强化元素变身Improved Elemental Wild Shape", "vJPpvASBVvN2tU5Z")), "wild-shape-elemental-improved");
   a.equal(classAbilityKind(item("spell", "龙类变形Draconic Polymorph", "y6054lYVkyUC5LAY")), "draconic-polymorph");
+  a.equal(classAbilityKind(item("spell", "Polymorph", "random-polymorph")), "polymorph");
+  a.equal(classAbilityKind(item("spell", "变形术（Polymorph）", "random-polymorph-cn")), "polymorph");
+  a.equal(classAbilityKind(item("spell", "Polymorph Any Object", "random-pao")), "polymorph-any-object");
+  a.equal(classAbilityKind(item("feat", "Wild Shape", "random-wild-shape")), "wild-shape");
+  a.equal(classAbilityKind(item("feat", "Wild Shape (Elemental)", "random-elemental")), "wild-shape-elemental");
   a.deepEqual(POLYMORPH_KINDS, [
     "wild-shape", "wild-shape-elemental",
     "wild-shape-plant", "wild-shape-vermin", "wild-shape-dragon",

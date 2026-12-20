@@ -55,13 +55,13 @@ export const CLASS_ABILITY_DEFINITIONS = Object.freeze([
   // Fourth batch: shape-changing. These can be class features or spells.
   {
     id: "wild-shape",
-    ids: ["T9DoO0NLu23JDwrf"],
-    names: [/^野性变身\s*Wild Shape$/i, /^野性变身$/],
+    ids: ["T9DoO0NLu23JDwrf", "cGjGSZrIRXY6lcQ4"],
+    names: [/^野性变身\s*Wild Shape$/i, /^野性变身$/i, /^Wild Shape$/i],
     types: ["feat", "attack"]
   },
   {
     id: "wild-shape-elemental",
-    ids: ["Lh2JpPnPRugQWmoM"],
+    ids: ["Lh2JpPnPRugQWmoM", "wfgI73wUJXlpmCSZ"],
     names: [/野性变身.{0,6}元素|Wild Shape\s*\(Elemental\)/i],
     types: ["feat", "attack"]
   },
@@ -78,7 +78,11 @@ export const CLASS_ABILITY_DEFINITIONS = Object.freeze([
   {
     id: "polymorph",
     ids: ["b6tshkluJWhKRFrY"],
-    names: [/^变形术\s*Polymorph$/i, /^变形术$/],
+    names: [
+      /^变形术\s*[（(]?\s*Polymorph\s*[）)]?$/i,
+      /^变形术$/i,
+      /^Polymorph$/i
+    ],
     types: ["spell"]
   },
   {
@@ -96,7 +100,7 @@ export const CLASS_ABILITY_DEFINITIONS = Object.freeze([
   {
     id: "draconic-polymorph",
     ids: ["y6054lYVkyUC5LAY"],
-    names: [/^龙类变形|^Draconic Polymorph$/i],
+    names: [/龙类变形|Draconic Polymorph/i],
     types: ["spell"]
   },
   // Fourth batch, remainder: prestige/companion features that D35E only
