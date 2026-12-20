@@ -650,6 +650,20 @@ test("战术·近战俯卧、隐形与敏捷丧失不重复叠加", async () => 
   canvas.tokens.get = () => right;
   a.equal(C.tacticalContext(weapon(), { targetIds: ["b"] }).targets[0].dexLoss, 0);
 });
+test("战术·盲斗在近战抵消隐形攻击优势，远程不抵消", () => {
+  cond(hero).invisible = true;
+  enemy.items.push({
+    type: "feat",
+    name: "盲斗Blind-Fight",
+    system: {},
+    getFlag() {}
+  });
+  const melee = C.tacticalContext(weapon("mwak"), { targetIds: [right.id] });
+  a.equal(melee.targets[0].targetCannotSeeAttacker, false);
+  a.equal(melee.targets[0].dexLoss, 0);
+  const ranged = C.tacticalContext(weapon("rwak"), { targetIds: [right.id] });
+  a.equal(ranged.targets[0].targetCannotSeeAttacker, true);
+});
 test("防御·原生俯卧修正、隐形、缺失与无关角色", () => {
   cond(enemy).prone = cond(enemy).invisible = true;
   const ctx = C.tacticalContext(weapon("rsak"), { targetIds: [right.id] });

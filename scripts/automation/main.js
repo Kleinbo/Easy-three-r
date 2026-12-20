@@ -40,7 +40,8 @@ import {
   hasImprovedGrapple, installGrappleAutomation
 } from "./grapple.js";
 import {
-  startTrip, startDisarm, startSunder, installManeuverAutomation, maneuverRuleHelpers
+  startTrip, startDisarm, startSunder, startBullRush, startOverrun,
+  installManeuverAutomation, maneuverRuleHelpers
 } from "./maneuvers.js";
 import {
   installPointBlankShot, pointBlankShotHelpers
@@ -62,6 +63,9 @@ import {
 import {
   installClassAbilities, classAbilityHelpers
 } from "./class-abilities.js";
+import {
+  installFeatAutomation, featRuleHelpers
+} from "./feats.js";
 
 /**
  * Entry point for the 3R rule automation skeleton.
@@ -176,9 +180,13 @@ export const automationApi = {
     trip: startTrip,
     disarm: startDisarm,
     sunder: startSunder,
+    bullRush: startBullRush,
+    overrun: startOverrun,
     hasImprovedTrip: maneuverRuleHelpers.hasImprovedTrip,
     hasImprovedDisarm: maneuverRuleHelpers.hasImprovedDisarm,
-    hasImprovedSunder: maneuverRuleHelpers.hasImprovedSunder
+    hasImprovedSunder: maneuverRuleHelpers.hasImprovedSunder,
+    hasImprovedBullRush: maneuverRuleHelpers.hasImprovedBullRush,
+    hasImprovedOverrun: maneuverRuleHelpers.hasImprovedOverrun
   },
   pointBlankShot: pointBlankShotHelpers,
   areaDamage: areaDamageHelpers,
@@ -192,7 +200,8 @@ export const automationApi = {
     select: selectBardicMusicTargets,
     radius: BARDIC_MUSIC_RADIUS
   },
-  classAbilities: classAbilityHelpers
+  classAbilities: classAbilityHelpers,
+  feats: featRuleHelpers
 };
 
 Hooks.once("init", () => {
@@ -234,6 +243,7 @@ Hooks.once("ready", () => {
   installAreaTargeting().catch(error => console.error(`${MODULE_ID}: area targeting install failed`, error));
   installBardAutomation().catch(error => console.error(`${MODULE_ID}: bard automation install failed`, error));
   installClassAbilities().catch(error => console.error(`${MODULE_ID}: class abilities install failed`, error));
+  installFeatAutomation().catch(error => console.error(`${MODULE_ID}: feat automation install failed`, error));
   // Skeleton only: keep bootstrap observable without installing world data.
   console.info(`${MODULE_ID}: 3R automation skeleton ready.`);
 });

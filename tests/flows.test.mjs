@@ -195,7 +195,7 @@ beforeEach(() => {
   v = actor("dst");
   t = token(v, 100);
   opts = { attackerToken: token(u, 0) };
-  u.items = ["精通绊摔", "精通卸除武器", "精通击破武器", "精通擒抱"].map((name) => ({
+  u.items = ["精通绊摔", "精通卸除武器", "精通击破武器", "精通擒抱", "精通冲撞", "精通闯越"].map((name) => ({
     name,
     type: "feat",
     system: {},
@@ -285,6 +285,46 @@ test("战技·非所有者绊摔委托在线GM", async () => {
   await M.startTrip(u, t, opts);
   a.equal(data.actorUuid, v.uuid);
   a.equal(data.condition, "prone");
+  a.deepEqual(v.system.attributes.conditions, {});
+});
+test("战技·精通冲撞与闯越识别", () => {
+  a.equal(M.hasImprovedBullRush(u), true);
+  a.equal(M.hasImprovedOverrun(u), true);
+});
+test("战技·冲撞力量对抗与推退距离", async () => {
+  totals = [20, 12];
+  const r = await M.startBullRush(u, t, opts);
+  a.equal(r.success, true);
+  a.equal(r.pushFeet, 10);
+  a.equal(r.stages.aoo.performed, false);
+  a.ok(r.stages.aoo.skipped);
+  a.equal(r.opposed.attacker.modifier, 4);
+  a.deepEqual(v.system.attributes.conditions, {});
+});
+test("战技·冲撞失败不推退，冲锋可选加值", async () => {
+  totals = [10, 18];
+  const r = await M.startBullRush(u, t, { ...opts, charge: true });
+  a.equal(r.success, false);
+  a.equal(r.pushFeet, 0);
+  a.equal(r.opposed.attacker.modifier, 6);
+});
+test("战技·冲撞与闯越目标不能大两个体型", async () => {
+  v.system.traits.size = "huge";
+  a.equal((await M.startBullRush(u, t, opts)).stage, "size");
+  a.equal((await M.startOverrun(u, t, opts)).stage, "size");
+});
+test("战技·闯越成功撞倒目标", async () => {
+  totals = [20, 12];
+  const r = await M.startOverrun(u, t, opts);
+  a.equal(r.success, true);
+  a.equal(r.stage, "check");
+  a.equal(v.system.attributes.conditions.prone, true);
+  a.equal(r.opposed.defender.ability, "str");
+});
+test("战技·闯越失败不施加俯卧", async () => {
+  totals = [10, 18];
+  const r = await M.startOverrun(u, t, opts);
+  a.equal(r.success, false);
   a.deepEqual(v.system.attributes.conditions, {});
 });
 for (const [type, x, want] of [
@@ -957,6 +997,8 @@ for (const entry of COMMON_ACTIONS.filter(
       "trip",
       "disarm",
       "sunder",
+      "bull-rush",
+      "overrun",
       "concentration",
       "step",
       "movement-correction",

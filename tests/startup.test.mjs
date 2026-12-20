@@ -15,5 +15,5 @@ test("冷启动·系统接口缺失时报告各安装失败", async (t) => {
   await import("../scripts/automation/main.js");
   once.ready();
   await new Promise((r) => setImmediate(r));
-  a.equal(log.mock.callCount(), 11);
+  a.equal(log.mock.callCount(), 12);
 });

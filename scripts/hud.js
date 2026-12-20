@@ -10,7 +10,9 @@ import { setCondition } from "./automation/conditions.js";
 import { listPresets, applyPreset } from "./automation/presets.js";
 import { promptConcentration, rollConcentration } from "./automation/checks.js";
 import { startGrapple } from "./automation/grapple.js";
-import { startTrip, startDisarm, startSunder } from "./automation/maneuvers.js";
+import {
+  startTrip, startDisarm, startSunder, startBullRush, startOverrun
+} from "./automation/maneuvers.js";
 import { isAreaAction } from "./automation/area-targeting.js";
 
 const App = foundry.applications.api.HandlebarsApplicationMixin(foundry.applications.api.ApplicationV2);
@@ -627,7 +629,8 @@ export class ThreeRCombatHud extends App {
         return;
       }
       const maneuver = {
-        grapple: startGrapple, trip: startTrip, disarm: startDisarm, sunder: startSunder
+        grapple: startGrapple, trip: startTrip, disarm: startDisarm, sunder: startSunder,
+        "bull-rush": startBullRush, overrun: startOverrun
       }[entry.id];
       if (maneuver) {
         if (!owned(actor)) { ui.notifications.warn("你没有操纵这个角色的权限。"); return; }
