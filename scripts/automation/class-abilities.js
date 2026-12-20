@@ -1671,7 +1671,7 @@ function spellCasterLevel(actor, item) {
 }
 
 function alterSelfMaxHd(casterLevel) {
-  return Math.max(1, Math.min(20, Math.floor(casterLevel)));
+  return Math.max(1, Math.min(5, Math.floor(casterLevel)));
 }
 
 function polymorphAnyObjectDuration(actor, form, casterLevel) {
@@ -1815,21 +1815,67 @@ function bestiaryPacks() {
   return Array.from(packs);
 }
 
-async function loadBestiaryActors() {
-  const docs = [];
-  for (const pack of bestiaryPacks()) {
+const BESTIARY_INDEX_FIELDS = [
+  "type",
+  "system.traits.size",
+  "system.attributes.creatureType",
+  "system.attributes.hd.total",
+  "system.details.creatureType",
+  "system.details.type",
+  "system.details.race",
+  "system.details.totalLevel",
+  "system.details.level"
+];
+
+function bestiaryIndexForm(entry, pack) {
+  const system = entry?.system ?? {};
+  return {
+    id: entry?._id ?? entry?.id,
+    name: entry?.name,
+    type: entry?.type ?? "npc",
+    img: entry?.img,
+    uuid: entry?.uuid,
+    system: {
+      traits: system.traits ?? {},
+      attributes: system.attributes ?? {},
+      details: system.details ?? {}
+    },
+    indexed: true,
+    pack,
+    packId: pack?.collection ?? pack?.metadata?.id ?? pack?.metadata?.name ?? null
+  };
+}
+
+/**
+ * Only reads the lightweight compendium index for each Actor pack. Full Actor
+ * documents are fetched lazily after the player chooses a form.
+ */
+async function loadBestiaryIndex() {
+  const packs = bestiaryPacks().filter(pack => {
     const documentName = pack?.documentName ?? pack?.metadata?.type ?? pack?.metadata?.entity;
-    if (documentName && documentName !== "Actor") continue;
+    return !documentName || documentName === "Actor";
+  });
+  const groups = await Promise.all(packs.map(async pack => {
     try {
-      const entries = typeof pack.getDocuments === "function" ? await pack.getDocuments() : [];
-      for (const actor of entries ?? []) {
-        if (actor?.type === "npc") docs.push(actor);
+      if (typeof pack?.getIndex === "function") {
+        const index = await pack.getIndex({ fields: BESTIARY_INDEX_FIELDS });
+        const entries = Array.isArray(index)
+          ? index
+          : typeof index?.values === "function"
+            ? Array.from(index.values())
+            : Array.from(index ?? []);
+        return entries
+          .filter(entry => !entry.type || entry.type === "npc")
+          .map(entry => bestiaryIndexForm(entry, pack));
       }
+      const entries = typeof pack?.getDocuments === "function" ? await pack.getDocuments() : [];
+      return (entries ?? []).filter(actor => actor?.type === "npc");
     } catch (error) {
-      console.warn(`${MODULE_ID}: 读取怪物图鉴失败`, error);
+      console.warn(`${MODULE_ID}: 读取怪物图鉴索引失败`, error);
+      return [];
     }
-  }
-  return docs;
+  }));
+  return groups.flat();
 }
 
 let bestiaryCache = null;
@@ -1853,7 +1899,7 @@ export async function polymorphFormOptions(actor, item, { forms = null, ignoreLe
   if (!docs) {
     const now = Date.now();
     if (!bestiaryCache || now - bestiaryCacheAt > BESTIARY_CACHE_MS) {
-      bestiaryCache = await loadBestiaryActors();
+      bestiaryCache = await loadBestiaryIndex();
       bestiaryCacheAt = now;
     }
     docs = bestiaryCache;
@@ -1945,6 +1991,46 @@ function shapechangeSource(form) {
   return form;
 }
 
+async function resolvePolymorphForm(form) {
+  if (!form) return null;
+  if (typeof form.toObject === "function") return form;
+  if (form.pack && typeof form.pack.getDocument === "function" && form.id != null) {
+    const doc = await form.pack.getDocument(form.id);
+    if (doc) return doc;
+  }
+  return form;
+}
+
+const ALTER_SELF_SPEED_KEYS = ["land", "climb", "swim", "burrow", "fly"];
+
+function alterSelfNumeric(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : 0;
+}
+
+/**
+ * D35E only copies speeds and natural armor for polymorph/wildshape buffs.
+ * Alter Self keeps the caster's ability scores but should still gain the
+ * new form's physical qualities, so add those changes ourselves.
+ */
+function addAlterSelfPhysicalChanges(data, form) {
+  if (!data?.system) return data;
+  if (!Array.isArray(data.system.changes)) data.system.changes = [];
+  const speeds = form?.system?.attributes?.speed ?? {};
+  for (const key of ALTER_SELF_SPEED_KEYS) {
+    const total = alterSelfNumeric(speeds?.[key]?.total);
+    data.system.changes.push([String(total), "speed", `${key}Speed`, "replace", total]);
+  }
+  const natural = alterSelfNumeric(
+    form?.system?.attributes?.naturalACTotal ?? form?.system?.attributes?.naturalAC
+  );
+  if (natural > 0) {
+    const value = Math.min(5, Math.floor(natural));
+    data.system.changes.push([String(value), "ac", "nac", "base", value]);
+  }
+  return data;
+}
+
 export function polymorphBuffTimelineData(rounds, permanent = false) {
   if (permanent || !(Number(rounds) > 0)) {
     return { enabled: false, total: 0, elapsed: 0, formula: "", deleteOnExpiry: true, tickOnEnd: true };
@@ -1962,15 +2048,21 @@ export function polymorphBuffTimelineData(rounds, permanent = false) {
 export async function buildPolymorphBuffData(actor, item, form, options = {}) {
   const rules = options.rules ?? polymorphRules(actor, item);
   if (!rules) return null;
+  form = await resolvePolymorphForm(form);
+  if (!form) return null;
   let toPolymorphBuff = options.toPolymorphBuff;
   if (typeof toPolymorphBuff !== "function") {
+    if (typeof form.toObject !== "function") {
+      throw new Error("变身形态必须是完整的 Actor 文档");
+    }
     const { Item35E } = await import("../../../../systems/D35E/module/item/entity.js");
     if (typeof Item35E?.toPolymorphBuff !== "function") {
       throw new Error("D35E Item35E.toPolymorphBuff is unavailable");
     }
     toPolymorphBuff = (source, type) => Item35E.toPolymorphBuff(source, type);
   }
-  const data = await toPolymorphBuff(shapechangeSource(form), rules.buffType);
+  const data = await toPolymorphBuff(form, rules.buffType);
+  if (rules.buffType === "alter-self") addAlterSelfPhysicalChanges(data, form);
   delete data._id;
   const pao = rules.kind === "polymorph-any-object"
     ? polymorphAnyObjectDuration(actor, form, rules.casterLevel)

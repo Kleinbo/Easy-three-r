@@ -75,11 +75,15 @@ test("第四批·变形术/变身术/形体变化规则", () => {
   a.ok(polymorph.excludedTypes.includes("undead"));
 
   const alter = polymorphRules(caster, item("spell", "变身术Alter Self", "q1oxGkhKHoXO1uBb"));
-  a.equal(alter.maxHd, 7);
+  a.equal(alter.maxHd, 5);
   a.equal(alter.rounds, 70);
   a.equal(alter.sizeDelta, 1);
   a.deepEqual(alter.allowedTypes, ["humanoid"]);
   a.equal(alter.buffType, "alter-self");
+
+  const low = actor({ system: { details: { totalLevel: 3 }, classes: { wizard: { level: 3 } } } });
+  const lowAlter = polymorphRules(low, item("spell", "变身术Alter Self", "q1oxGkhKHoXO1uBb"));
+  a.equal(lowAlter.maxHd, 3);
 
   const shape = polymorphRules(caster, item("spell", "形体变化Shapechange", "uSof3dZWraRmkyX0"));
   a.equal(shape.maxHd, 7);
@@ -159,6 +163,132 @@ test("第四批·形态筛选与排序", () => {
   a.equal(polymorphFormEligible(men[0], alterRules), true);
   a.equal(polymorphFormEligible(men[1], alterRules), true);
   a.equal(polymorphFormEligible(men[2], alterRules), false);
+});
+
+test("第四批·图鉴优先读取轻量索引而非完整文档", async () => {
+  const caster = actor({
+    system: { details: { totalLevel: 7 }, classes: { wizard: { level: 7 } } }
+  });
+  const polymorph = item("spell", "变形术Polymorph", "b6tshkluJWhKRFrY");
+  let getDocumentsCalls = 0;
+  let indexOptions = null;
+  const pack = {
+    documentName: "Actor",
+    metadata: { id: "D35E.bestiary", type: "Actor" },
+    async getIndex(options) {
+      indexOptions = options;
+      return new Map([["bear", {
+        _id: "bear",
+        name: "熊",
+        type: "npc",
+        system: {
+          traits: { size: "lg" },
+          attributes: { creatureType: "animal", hd: { total: 6 } },
+          details: {}
+        }
+      }]]);
+    },
+    async getDocuments() {
+      getDocumentsCalls++;
+      return [];
+    }
+  };
+  globalThis.game.packs = [pack];
+  const options = await polymorphFormOptions(caster, polymorph);
+  a.equal(getDocumentsCalls, 0);
+  a.ok(Array.isArray(indexOptions.fields));
+  a.ok(indexOptions.fields.includes("system.attributes.hd.total"));
+  a.equal(options.length, 1);
+  a.equal(options[0].id, "bear");
+  a.equal(options[0].label, "熊 [动物，大型，6 HD]");
+  a.equal(options[0].actor.indexed, true);
+});
+
+test("第四批·选中形态后才加载完整 Actor 文档", async () => {
+  const caster = actor({
+    system: { details: { totalLevel: 7 }, classes: { wizard: { level: 7 } } }
+  });
+  const polymorph = item("spell", "变形术Polymorph", "b6tshkluJWhKRFrY");
+  const sourceData = {
+    id: "bear",
+    name: "熊",
+    type: "npc",
+    system: {
+      traits: { size: "lg" },
+      attributes: { creatureType: "animal", hd: { total: 6 } }
+    }
+  };
+  let loadedId = null;
+  const doc = {
+    ...sourceData,
+    toObject() { return { ...sourceData }; }
+  };
+  const descriptor = {
+    id: "bear",
+    name: "熊",
+    type: "npc",
+    system: sourceData.system,
+    indexed: true,
+    pack: {
+      async getDocument(id) {
+        loadedId = id;
+        return doc;
+      }
+    }
+  };
+  let received = null;
+  const built = await buildPolymorphBuffData(caster, polymorph, descriptor, {
+    toPolymorphBuff: async source => {
+      received = source;
+      return {
+        name: source.name,
+        system: { buffType: "shapechange", shapechange: {} }
+      };
+    }
+  });
+  a.equal(loadedId, "bear");
+  a.equal(received, doc);
+  a.ok(typeof received.toObject === "function");
+  a.equal(built.data.name, "熊");
+  a.deepEqual(built.data.system.shapechange.source, sourceData);
+});
+
+test("第四批·变身术补上速度与天生护甲，且不改属性值", async () => {
+  const caster = actor({
+    system: { details: { totalLevel: 7 }, classes: { wizard: { level: 7 } } }
+  });
+  const alter = item("spell", "变身术Alter Self", "q1oxGkhKHoXO1uBb");
+  const lizard = form("蜥蜴人", "humanoid", "med", 3, "lizard");
+  lizard.system.attributes.speed = {
+    land: { total: 30 },
+    climb: { total: 15 },
+    fly: { total: 0 }
+  };
+  lizard.system.attributes.naturalACTotal = 7;
+  const built = await buildPolymorphBuffData(caster, alter, lizard, {
+    toPolymorphBuff: async () => ({ name: "蜥蜴人", system: { changes: [] } })
+  });
+  const changes = built.data.system.changes;
+  a.ok(changes.some(change =>
+    change[1] === "speed" && change[2] === "landSpeed" && change[3] === "replace" && change[4] === 30));
+  a.ok(changes.some(change =>
+    change[1] === "speed" && change[2] === "climbSpeed" && change[3] === "replace" && change[4] === 15));
+  const nac = changes.find(change => change[1] === "ac" && change[2] === "nac");
+  a.ok(nac);
+  a.equal(nac[3], "base");
+  a.equal(nac[4], 5);
+  a.equal(changes.some(change => change[1] === "ability"), false);
+});
+
+test("第四批·默认变形入口拒绝非 Actor 文档", async () => {
+  const caster = actor({
+    system: { details: { totalLevel: 7 }, classes: { wizard: { level: 7 } } }
+  });
+  const polymorph = item("spell", "变形术Polymorph", "b6tshkluJWhKRFrY");
+  await a.rejects(
+    buildPolymorphBuffData(caster, polymorph, form("熊", "animal", "lg", 6, "bear")),
+    /完整的 Actor 文档/
+  );
 });
 
 test("第四批·形态条目生成与标签", async () => {
