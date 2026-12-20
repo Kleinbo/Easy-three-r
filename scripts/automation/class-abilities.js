@@ -1991,6 +1991,48 @@ function shapechangeSource(form) {
   return form;
 }
 
+const IMAGE_EXTENSION = /\.(?:png|jpe?g|webp|gif|svg|avif|bmp|tiff?|ico)(?:[?#].*)?$/i;
+
+function validTokenImage(src) {
+  const value = String(src ?? "").trim();
+  return value && IMAGE_EXTENSION.test(value) ? value : "";
+}
+
+function polymorphTokenImage(form) {
+  return validTokenImage(form?.system?.tokenImg) ||
+    validTokenImage(form?.prototypeToken?.texture?.src) ||
+    validTokenImage(form?.img) ||
+    "icons/svg/mystery-man.svg";
+}
+
+/**
+ * D35E writes `origData.system.tokenImg` into shape-change activate actions.
+ * Some compendium actors have an empty or non-image tokenImg, which makes the
+ * action update a TokenDocument to an invalid texture source. Repair those
+ * action strings before the buff is created.
+ */
+function sanitizeShapechangeImages(data, form) {
+  const safe = polymorphTokenImage(form);
+  const source = shapechangeSource(form);
+  for (const key of ["activateActions", "deactivateActions"]) {
+    for (const action of data?.system?.[key] ?? []) {
+      if (typeof action?.action !== "string") continue;
+      action.action = action.action.replace(
+        /Update set data\.shapechangeImg to (.*?) on self/g,
+        (match, image) => validTokenImage(image) ? match : `Update set data.shapechangeImg to ${safe} on self`
+      );
+    }
+  }
+  if (data?.system?.shapechange) {
+    const storedSource = data.system.shapechange.source ?? source;
+    if (storedSource?.system && !validTokenImage(storedSource.system.tokenImg)) {
+      storedSource.system.tokenImg = safe;
+    }
+    if (!data.system.shapechange.source) data.system.shapechange.source = storedSource;
+  }
+  return data;
+}
+
 async function resolvePolymorphForm(form) {
   if (!form) return null;
   if (typeof form.toObject === "function") return form;
@@ -2082,6 +2124,7 @@ export async function buildPolymorphBuffData(actor, item, form, options = {}) {
     },
     timeline: polymorphBuffTimelineData(rounds, permanent)
   };
+  sanitizeShapechangeImages(data, form);
   return { data, rules, permanent, rounds };
 }
 

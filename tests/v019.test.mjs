@@ -280,6 +280,77 @@ test("第四批·变身术补上速度与天生护甲，且不改属性值", asy
   a.equal(changes.some(change => change[1] === "ability"), false);
 });
 
+test("第四批·变形激活动作修复无效头像地址", async () => {
+  const caster = actor({
+    system: { details: { totalLevel: 7 }, classes: { wizard: { level: 7 } } }
+  });
+  const polymorph = item("spell", "变形术Polymorph", "b6tshkluJWhKRFrY");
+  const sourceData = form("熊", "animal", "lg", 6, "bear");
+  sourceData.system.tokenImg = "";
+  sourceData.img = "systems/D35E/icons/creatures/bear.webp";
+  const bear = {
+    ...sourceData,
+    toObject() { return JSON.parse(JSON.stringify(sourceData)); }
+  };
+  const data = (await buildPolymorphBuffData(caster, polymorph, bear, {
+    toPolymorphBuff: async source => ({
+      name: source.name,
+      system: {
+        changes: [],
+        shapechange: {
+          source: source.toObject(false),
+          type: "polymorph"
+        },
+        activateActions: [
+          { action: `Update set data.shapechangeImg to ${source.system.tokenImg} on self` }
+        ],
+        deactivateActions: [
+          { action: "Update set data.shapechangeImg to icons/svg/mystery-man.svg on self" }
+        ]
+      }
+    })
+  })).data;
+  a.equal(
+    data.system.activateActions[0].action,
+    "Update set data.shapechangeImg to systems/D35E/icons/creatures/bear.webp on self"
+  );
+  a.equal(
+    data.system.deactivateActions[0].action,
+    "Update set data.shapechangeImg to icons/svg/mystery-man.svg on self"
+  );
+  a.equal(data.system.shapechange.source.system.tokenImg, "systems/D35E/icons/creatures/bear.webp");
+});
+
+test("第四批·变形保留合法的形态头像地址", async () => {
+  const caster = actor({
+    system: { details: { totalLevel: 7 }, classes: { wizard: { level: 7 } } }
+  });
+  const polymorph = item("spell", "变形术Polymorph", "b6tshkluJWhKRFrY");
+  const sourceData = form("熊", "animal", "lg", 6, "bear");
+  sourceData.system.tokenImg = "systems/D35E/icons/creatures/bear.png";
+  const bear = {
+    ...sourceData,
+    toObject() { return JSON.parse(JSON.stringify(sourceData)); }
+  };
+  const data = (await buildPolymorphBuffData(caster, polymorph, bear, {
+    toPolymorphBuff: async source => ({
+      name: source.name,
+      system: {
+        changes: [],
+        shapechange: { source: source.toObject(false), type: "polymorph" },
+        activateActions: [
+          { action: `Update set data.shapechangeImg to ${source.system.tokenImg} on self` }
+        ]
+      }
+    })
+  })).data;
+  a.equal(
+    data.system.activateActions[0].action,
+    "Update set data.shapechangeImg to systems/D35E/icons/creatures/bear.png on self"
+  );
+  a.equal(data.system.shapechange.source.system.tokenImg, "systems/D35E/icons/creatures/bear.png");
+});
+
 test("第四批·默认变形入口拒绝非 Actor 文档", async () => {
   const caster = actor({
     system: { details: { totalLevel: 7 }, classes: { wizard: { level: 7 } } }
