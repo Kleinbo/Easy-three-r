@@ -2,6 +2,7 @@ import { escapeHtml, MODULE_ID, ROUND_SECONDS } from "../constants.js";
 import { getCondition, setCondition } from "./conditions.js";
 import { actorToken, distance } from "./sneak-attack.js";
 import { setUserTargets } from "./area-targeting.js";
+import { hasFeat } from "./feats.js";
 
 /**
  * Class features that D35E gives up on (or only partially automates).
@@ -64,6 +65,15 @@ export const CLASS_ABILITY_DEFINITIONS = Object.freeze([
     names: [/野性变身.{0,6}元素|Wild Shape\s*\(Elemental\)/i],
     types: ["feat", "attack"]
   },
+  { id: "wild-shape-plant", ids: ["iB80frLjSMoTcOp7"], names: [/^植物变身|^Plant Wild Shape$/i], types: ["feat"] },
+  { id: "wild-shape-vermin", ids: ["EnPLo6lujqETskTC"], names: [/^虫类变身|^Vermin Wild Shape$/i], types: ["feat"] },
+  { id: "wild-shape-dragon", ids: ["JlREyxTIdHnCu5BU"], names: [/^龙之变身|^Dragon Wild Shape$/i], types: ["feat"] },
+  { id: "wild-shape-magical-beast", ids: ["hKDjJz047K2t22Zd"], names: [/^魔法兽变身|^Magical Beast Wild Shape$/i], types: ["feat"] },
+  { id: "wild-shape-elemental-improved", ids: ["vJPpvASBVvN2tU5Z"], names: [/^强化元素变身|^Improved Elemental Wild Shape$/i], types: ["feat"] },
+  { id: "wild-shape-diminutive", ids: ["cMPdKvX4aWsd0JDp"], names: [/^微型变身|^Diminutive Wild Shape$/i], types: ["feat"] },
+  { id: "wild-shape-fine", ids: ["4982l5kt4fzgBgY7"], names: [/^超微型变身|^Fine Wild Shape$/i], types: ["feat"] },
+  { id: "wild-shape-gargantuan", ids: ["e67qdbDiSuEYlIB3"], names: [/^巨型变身|^Gargantuan Wild Shape$/i], types: ["feat"] },
+  { id: "wild-shape-colossal", ids: ["fGisTlILTJvEy7nW"], names: [/^超巨型变身|^Colossal Wild Shape$/i], types: ["feat"] },
   { id: "alter-self", ids: ["q1oxGkhKHoXO1uBb"], names: [/变身术|Alter Self/i], types: ["spell"] },
   {
     id: "polymorph",
@@ -81,6 +91,12 @@ export const CLASS_ABILITY_DEFINITIONS = Object.freeze([
     id: "shapechange",
     ids: ["uSof3dZWraRmkyX0"],
     names: [/形体变化|Shapechange/i],
+    types: ["spell"]
+  },
+  {
+    id: "draconic-polymorph",
+    ids: ["y6054lYVkyUC5LAY"],
+    names: [/^龙类变形|^Draconic Polymorph$/i],
     types: ["spell"]
   },
   // Fourth batch, remainder: prestige/companion features that D35E only
@@ -1597,8 +1613,18 @@ async function useInitiativeBonus(item, actor) {
 export const POLYMORPH_KINDS = Object.freeze([
   "wild-shape",
   "wild-shape-elemental",
+  "wild-shape-plant",
+  "wild-shape-vermin",
+  "wild-shape-dragon",
+  "wild-shape-magical-beast",
+  "wild-shape-elemental-improved",
+  "wild-shape-diminutive",
+  "wild-shape-fine",
+  "wild-shape-gargantuan",
+  "wild-shape-colossal",
   "alter-self",
   "polymorph",
+  "draconic-polymorph",
   "polymorph-any-object",
   "shapechange"
 ]);
@@ -1691,6 +1717,43 @@ function polymorphAnyObjectDuration(actor, form, casterLevel) {
   return { permanent: false, rounds: Math.max(0, Math.floor(casterLevel)) * 200, points };
 }
 
+const WILD_SHAPE_TYPE_FEATS = Object.freeze({
+  plant: [/^植物变身/, /^plant\s+wild\s+shape$/i],
+  vermin: [/^虫类变身/, /^vermin\s+wild\s+shape$/i],
+  dragon: [/^龙之变身/, /^dragon\s+wild\s+shape$/i],
+  magicalBeast: [/^魔法兽变身/, /^magical\s+beast\s+wild\s+shape$/i],
+  improvedElemental: [/^强化元素变身/, /^improved\s+elemental\s+wild\s+shape$/i],
+  diminutive: [/^微型变身/, /^diminutive\s+wild\s+shape$/i],
+  fine: [/^超微型变身/, /^fine\s+wild\s+shape$/i],
+  gargantuan: [/^巨型变身/, /^gargantuan\s+wild\s+shape$/i],
+  colossal: [/^超巨型变身/, /^colossal\s+wild\s+shape$/i]
+});
+
+const WILD_SHAPE_TYPE_KINDS = Object.freeze({
+  "wild-shape-plant": "plant",
+  "wild-shape-vermin": "vermin",
+  "wild-shape-dragon": "dragon",
+  "wild-shape-magical-beast": "magicalBeast"
+});
+
+function wildShapeFeatCapabilities(actor) {
+  const caps = {};
+  for (const [key, patterns] of Object.entries(WILD_SHAPE_TYPE_FEATS)) {
+    caps[key] = hasFeat(actor, patterns);
+  }
+  return caps;
+}
+
+function wildShapeSizeLimits(druidLevel, caps) {
+  let minSize = druidLevel >= 11 ? "tiny" : "sm";
+  let maxSize = druidLevel >= 15 ? "huge" : druidLevel >= 8 ? "lg" : "med";
+  if (caps.fine) minSize = "fine";
+  else if (caps.diminutive) minSize = "dim";
+  if (caps.colossal) maxSize = "col";
+  else if (caps.gargantuan) maxSize = "grg";
+  return { minSize, maxSize };
+}
+
 /**
  * Rule data for the shape-changing spells/features. All durations are in
  * D35E timeline rounds (one round = six seconds).
@@ -1717,30 +1780,53 @@ export function polymorphRules(actor, item) {
     label: item?.name ?? "变形"
   };
 
-  if (kind === "wild-shape" || kind === "wild-shape-elemental") {
+  if (kind.startsWith("wild-shape-") || kind === "wild-shape") {
     const druidLevel = Math.max(classLevel(actor, "druid") || actorTotalLevel(actor), 1);
-    const elemental = kind === "wild-shape-elemental";
-    const available = elemental ? druidLevel >= 16 : druidLevel >= 5;
+    const caps = wildShapeFeatCapabilities(actor);
+    const animalSizes = wildShapeSizeLimits(druidLevel, caps);
+    const elemental = kind === "wild-shape-elemental"
+      || kind === "wild-shape-elemental-improved";
     if (elemental) {
+      const improved = kind === "wild-shape-elemental-improved" || caps.improvedElemental;
+      const sizes = improved
+        ? animalSizes
+        : { minSize: "sm", maxSize: druidLevel >= 20 ? "huge" : "lg" };
       return {
         ...base,
-        available,
+        available: druidLevel >= 16,
         maxHd: druidLevel,
         allowedTypes: ["elemental"],
-        minSize: "sm",
-        maxSize: druidLevel >= 20 ? "huge" : "lg",
+        ...sizes,
         rounds: druidLevel * 600,
         buffType: "wildshape",
-        label: `${item?.name ?? "野性变身"}（元素）`
+        label: kind === "wild-shape-elemental"
+          ? `${item?.name ?? "野性变身"}（元素）`
+          : (item?.name ?? "强化元素变身")
       };
     }
+    const fixedType = WILD_SHAPE_TYPE_KINDS[kind];
+    let allowedTypes;
+    if (fixedType) {
+      allowedTypes = [fixedType];
+    } else {
+      allowedTypes = ["animal"];
+      if (druidLevel >= 12 || caps.plant) allowedTypes.push("plant");
+      if (caps.vermin) allowedTypes.push("vermin");
+      if (caps.magicalBeast) allowedTypes.push("magicalBeast");
+      if (caps.dragon) allowedTypes.push("dragon");
+    }
+    let { minSize, maxSize } = animalSizes;
+    if (kind === "wild-shape-diminutive") minSize = "dim";
+    if (kind === "wild-shape-fine") minSize = "fine";
+    if (kind === "wild-shape-gargantuan") maxSize = "grg";
+    if (kind === "wild-shape-colossal") maxSize = "col";
     return {
       ...base,
-      available,
+      available: druidLevel >= 5,
       maxHd: druidLevel,
-      allowedTypes: druidLevel >= 12 ? ["animal", "plant"] : ["animal"],
-      minSize: druidLevel >= 11 ? "tiny" : "sm",
-      maxSize: druidLevel >= 15 ? "huge" : druidLevel >= 8 ? "lg" : "med",
+      allowedTypes,
+      minSize,
+      maxSize,
       rounds: druidLevel * 600,
       buffType: "wildshape",
       label: item?.name ?? "野性变身"
@@ -1770,6 +1856,18 @@ export function polymorphRules(actor, item) {
       rounds: kind === "polymorph" ? casterLevel * 10 : casterLevel * 200,
       buffType: "polymorph",
       label: item?.name ?? "变形术"
+    };
+  }
+
+  if (kind === "draconic-polymorph") {
+    return {
+      ...base,
+      allowedTypes: null,
+      excludedTypes: [...POLYMORPH_EXCLUDED_TYPES],
+      maxHd: Math.min(actorHd, 20),
+      rounds: casterLevel * 10,
+      buffType: "polymorph",
+      label: item?.name ?? "龙类变形"
     };
   }
 
@@ -1998,6 +2096,20 @@ function validTokenImage(src) {
   return value && IMAGE_EXTENSION.test(value) ? value : "";
 }
 
+function absoluteImageUrl(src) {
+  const value = String(src ?? "").trim();
+  if (!value) return "";
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) || value.startsWith("data:")) return value;
+  try {
+    const route = globalThis.foundry?.utils?.getRoute?.(value) ?? value;
+    const origin = globalThis.window?.location?.origin;
+    if (origin) return new URL(route, `${origin}/`).href;
+    const base = globalThis.document?.baseURI;
+    if (base) return new URL(value, base).href;
+  } catch { /* Non-browser environments keep the relative path. */ }
+  return value;
+}
+
 function polymorphTokenImage(form) {
   return validTokenImage(form?.system?.tokenImg) ||
     validTokenImage(form?.prototypeToken?.texture?.src) ||
@@ -2007,19 +2119,23 @@ function polymorphTokenImage(form) {
 
 /**
  * D35E writes `origData.system.tokenImg` into shape-change activate actions.
- * Some compendium actors have an empty or non-image tokenImg, which makes the
- * action update a TokenDocument to an invalid texture source. Repair those
- * action strings before the buff is created.
+ * Besides invalid or missing images, D35E treats any value containing "/" as a
+ * rollable formula, so image paths must be absolute URLs when the action is
+ * executed. Both problems are repaired before the buff is created.
  */
 function sanitizeShapechangeImages(data, form) {
   const safe = polymorphTokenImage(form);
+  const safeAction = absoluteImageUrl(safe);
   const source = shapechangeSource(form);
   for (const key of ["activateActions", "deactivateActions"]) {
     for (const action of data?.system?.[key] ?? []) {
       if (typeof action?.action !== "string") continue;
       action.action = action.action.replace(
         /Update set data\.shapechangeImg to (.*?) on self/g,
-        (match, image) => validTokenImage(image) ? match : `Update set data.shapechangeImg to ${safe} on self`
+        (match, image) => {
+          const valid = validTokenImage(image);
+          return `Update set data.shapechangeImg to ${absoluteImageUrl(valid || safeAction)} on self`;
+        }
       );
     }
   }
@@ -2031,6 +2147,30 @@ function sanitizeShapechangeImages(data, form) {
     if (!data.system.shapechange.source) data.system.shapechange.source = storedSource;
   }
   return data;
+}
+
+function actorShapechangeImage(actor) {
+  return [
+    actor?.system?.shapechangeImg,
+    actor?.system?.tokenImg,
+    actor?.prototypeToken?.texture?.src,
+    actor?.img
+  ].map(validTokenImage).find(Boolean) || "icons/svg/mystery-man.svg";
+}
+
+function shapechangeImageRepairs(actor) {
+  const updates = {};
+  if (!actor?.system) return updates;
+  const safe = actorShapechangeImage(actor);
+  if (!validTokenImage(actor.system.shapechangeImg)) updates["system.shapechangeImg"] = safe;
+  if (!validTokenImage(actor.system.tokenImg)) updates["system.tokenImg"] = safe;
+  return updates;
+}
+
+async function repairActorShapechangeImages(actor) {
+  const updates = shapechangeImageRepairs(actor);
+  if (!Object.keys(updates).length || typeof actor?.update !== "function") return;
+  await actor.update(updates);
 }
 
 async function resolvePolymorphForm(form) {
@@ -2073,6 +2213,26 @@ function addAlterSelfPhysicalChanges(data, form) {
   return data;
 }
 
+/**
+ * Draconic Polymorph is polymorph with a 20 HD ceiling and stronger physical
+ * scores: Strength is the form's average +8 and Constitution +2.
+ */
+function addDraconicPolymorphChanges(data, form) {
+  if (!Array.isArray(data?.system?.changes)) return data;
+  const boosts = { str: 8, con: 2 };
+  for (const change of data.system.changes) {
+    if (!Array.isArray(change) || change[1] !== "ability" || change[3] !== "replace") continue;
+    const key = change[2];
+    const boost = boosts[key];
+    if (!boost) continue;
+    const raw = Number(change[4] ?? form?.system?.abilities?.[key]?.total ?? 0);
+    const value = (Number.isFinite(raw) ? raw : 0) + boost;
+    change[0] = String(value);
+    change[4] = value;
+  }
+  return data;
+}
+
 export function polymorphBuffTimelineData(rounds, permanent = false) {
   if (permanent || !(Number(rounds) > 0)) {
     return { enabled: false, total: 0, elapsed: 0, formula: "", deleteOnExpiry: true, tickOnEnd: true };
@@ -2105,6 +2265,7 @@ export async function buildPolymorphBuffData(actor, item, form, options = {}) {
   }
   const data = await toPolymorphBuff(form, rules.buffType);
   if (rules.buffType === "alter-self") addAlterSelfPhysicalChanges(data, form);
+  if (rules.kind === "draconic-polymorph") addDraconicPolymorphChanges(data, form);
   delete data._id;
   const pao = rules.kind === "polymorph-any-object"
     ? polymorphAnyObjectDuration(actor, form, rules.casterLevel)
@@ -2129,6 +2290,9 @@ export async function buildPolymorphBuffData(actor, item, form, options = {}) {
 }
 
 export async function applyPolymorphForm(actor, item, form, options = {}) {
+  // Repair persisted invalid portrait data before any actor/item update can
+  // make D35E sync that value into the TokenDocument texture.
+  await repairActorShapechangeImages(actor);
   const built = await buildPolymorphBuffData(actor, item, form, options);
   if (!built) return null;
   const existing = (actor?.items?.contents ?? Array.from(actor?.items ?? []))
@@ -2246,7 +2410,10 @@ const CUSTOM_USE = new Set([
   "bardic-music", "turn-undead", "turn-elemental", "direct-order",
   "detect-good", "detect-evil", "defensive-stance", "surging-euphoria",
   "mind-blade", "psychic-strike", "bladewind", "battle-command", "initiative-bonus",
-  "wild-shape", "wild-shape-elemental", "alter-self", "polymorph",
+  "wild-shape", "wild-shape-elemental", "wild-shape-plant", "wild-shape-vermin",
+  "wild-shape-dragon", "wild-shape-magical-beast", "wild-shape-elemental-improved",
+  "wild-shape-diminutive", "wild-shape-fine", "wild-shape-gargantuan", "wild-shape-colossal",
+  "alter-self", "polymorph", "draconic-polymorph",
   "polymorph-any-object", "shapechange",
   "arcane-archer-enhance-arrow", "arcane-archer-imbue-arrow", "arcane-archer-seeker-arrow",
   "arcane-archer-phase-arrow", "arcane-archer-hail-of-arrows", "arcane-archer-arrow-of-death",
