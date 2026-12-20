@@ -45,8 +45,13 @@ jobs:
 
           zip -r "$ZIP" module.json scripts styles templates LICENSE
 
+          PRERELEASE_ARGS=()
+          if [[ "$VERSION" == *-* ]]; then
+            PRERELEASE_ARGS+=(--prerelease)
+          fi
+
           gh release create "$TAG" "$ZIP" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Easy 3R ${TAG}" \
-            --prerelease \
+            "${PRERELEASE_ARGS[@]}" \
             --generate-notes
