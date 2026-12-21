@@ -379,7 +379,7 @@ export async function installAreaTargeting() {
       const doc = await originalPlace.apply(this, args);
       if (doc) {
         await markPreparedTemplate(doc, sourceItem);
-        await setUserTargets(await collectTokens(doc, template));
+        await setUserTargets(await collectTokens(doc, template, casterTokenForTemplate(template)));
         scheduleTemplateRemoval(doc, sourceItem);
       }
       return doc;

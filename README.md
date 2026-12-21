@@ -2,7 +2,7 @@
 
 面向 Foundry VTT **D35E（3.1.0+）** 与中文合集 **zzzzz_3r_chn** 的单一自动化模块，整合战斗 HUD、世界时间轴和 3R 规则自动化。
 
-当前版本：`0.2.5`
+当前版本：`0.2.6`
 
 ## 安装与下载
 
@@ -20,7 +20,7 @@ https://kleinbo.github.io/Easy-three-r/module.json
 https://gcore.jsdelivr.net/gh/Kleinbo/Easy-three-r@main/module.json
 ```
 
-- 当前版本压缩包：<https://github.com/Kleinbo/Easy-three-r/releases/download/v0.2.5/easy-three-r-v0.2.5.zip>
+- 当前版本压缩包：<https://github.com/Kleinbo/Easy-three-r/releases/download/v0.2.6/easy-three-r-v0.2.6.zip>
 - 兼容性：Foundry VTT 13–14，D35E 3.1.0+。
 - 手动安装：把仓库放到 `modules/easy-three-r`，启用模块并重载世界。
 
