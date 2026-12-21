@@ -182,3 +182,13 @@ test("职业能力·公式求值使用原生 Roll", async () => {
   a.equal(await evaluateFormula("1d20 + 2", {}), 12);
   a.equal(await evaluateFormula("", {}), 0);
 });
+
+test("职业能力·公式含骰子时优先异步求值", async () => {
+  class RollStub {
+    constructor(formula, data) { this.formula = formula; this.data = data; }
+    async evaluate() { return { total: 17 }; }
+    evaluateSync() { throw new Error("This Roll contains terms that cannot be synchronously evaluated."); }
+  }
+  globalThis.Roll = RollStub;
+  a.equal(await evaluateFormula("1d20", {}), 17);
+});

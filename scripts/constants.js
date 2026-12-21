@@ -1,6 +1,6 @@
 // Single source of truth for the merged module.
 export const MODULE_ID = "easy-three-r";
-export const MODULE_VERSION = "0.2.3";
+export const MODULE_VERSION = "0.2.4";
 export const SYSTEM_ID = "D35E";
 export const ROUND_SECONDS = 6;
 

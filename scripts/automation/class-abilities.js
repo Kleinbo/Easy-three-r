@@ -354,12 +354,15 @@ export async function evaluateFormula(formula, data = {}) {
   if (!expression) return 0;
   if (!RollClass) return Number(expression) || 0;
   const roll = new RollClass(expression, data);
-  if (typeof roll.evaluateSync === "function") {
-    const evaluated = roll.evaluateSync();
+  if (typeof roll.evaluate === "function") {
+    const evaluated = await roll.evaluate();
     return Number(evaluated?.total ?? roll.total) || 0;
   }
-  const evaluated = await roll.evaluate();
-  return Number(evaluated?.total ?? roll.total) || 0;
+  if (typeof roll.evaluateSync === "function") {
+    const evaluated = roll.evaluateSync({ strict: false });
+    return Number(evaluated?.total ?? roll.total) || 0;
+  }
+  return Number(expression) || 0;
 }
 
 async function rollD20(bonus = 0) {
