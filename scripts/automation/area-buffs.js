@@ -1,4 +1,4 @@
-import { actorToken, distance } from "./sneak-attack.js";
+import { actorToken, distance, lineOfEffect } from "./sneak-attack.js";
 import { setUserTargets } from "./area-targeting.js";
 
 const BUFF_ACTION = /create\s+unique|activate\s+buff/i;
@@ -72,7 +72,7 @@ export function areaBuffTargets(actor, item, options = {}) {
     }
     if (token === caster) return !hostile;
     const value = distance(caster, token);
-    return Number.isFinite(value) && value <= radius + 0.01;
+    return Number.isFinite(value) && value <= radius + 0.01 && lineOfEffect(caster, token);
   });
   return { caster, tokens, radius, hostile };
 }

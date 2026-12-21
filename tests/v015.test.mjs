@@ -20,7 +20,9 @@ function token(x, disposition, { hidden = false, visible = true, id, uuid } = {}
     y: 0,
     w: 100,
     h: 100,
+    center: { x: x + 50, y: 50 },
     isVisible: visible,
+    checkCollision: () => false,
     document: { elevation: 0, disposition, hidden },
     setTarget(active) {
       if (active) targets.add(this);
@@ -154,6 +156,17 @@ test("诗人·自定义半径", () => {
   const mid = token(900, 1, { id: "mid" });
   globalThis.canvas.tokens.placeables = [caster, near, mid];
   const { tokens } = bardicMusicTargets(caster.actor, 30);
+  a.deepEqual(tokens.map(t => t.id), ["caster", "near"]);
+});
+
+test("诗人·墙壁阻挡吟唱范围", () => {
+  const caster = token(0, 1, { id: "caster", uuid: "caster-actor" });
+  const near = token(200, 1, { id: "near" });
+  const behindWall = token(500, 1, { id: "walled" });
+  // Destination centres beyond x=300 are behind a solid wall.
+  caster.checkCollision = (q, { type }) => q.x > 300 && (type === "sight" || type === "move");
+  globalThis.canvas.tokens.placeables = [caster, near, behindWall];
+  const { tokens } = bardicMusicTargets(caster.actor, 60);
   a.deepEqual(tokens.map(t => t.id), ["caster", "near"]);
 });
 
@@ -338,4 +351,25 @@ test("范围增益法术·可用自定义半径", () => {
   globalThis.canvas.tokens.placeables = [caster, near, mid];
   const { tokens } = areaBuffTargets(caster.actor, areaBuffItem("祝福术Bless"), { radius: 30 });
   a.deepEqual(tokens.map(t => t.id), ["caster", "near"]);
+});
+
+test("范围增益法术·墙壁阻挡范围", () => {
+  const caster = token(0, 1, { id: "caster", uuid: "caster-actor" });
+  const near = token(200, 1, { id: "near" });
+  const behindWall = token(500, 1, { id: "walled" });
+  caster.checkCollision = (q, { type }) => q.x > 300 && (type === "sight" || type === "move");
+  globalThis.canvas.tokens.placeables = [caster, near, behindWall];
+  const { tokens } = areaBuffTargets(caster.actor, areaBuffItem("祝福术Bless"), { radius: 60 });
+  a.deepEqual(tokens.map(t => t.id), ["caster", "near"]);
+});
+
+test("范围模板·墙壁阻挡模板内的目标", () => {
+  const caster = token(0, 1, { id: "caster", uuid: "caster-actor" });
+  const near = token(200, 1, { id: "near" });
+  const behindWall = token(500, 1, { id: "walled" });
+  caster.checkCollision = (q, { type }) => q.x > 400 && (type === "sight" || type === "move");
+  globalThis.canvas.tokens.placeables = [caster, near, behindWall];
+  const doc = { t: "circle", x: 100, y: 50, distance: 50, direction: 0, angle: 0, width: 0 };
+  a.deepEqual(T.tokensWithinTemplate(doc).map(t => t.id), ["caster", "near", "walled"]);
+  a.deepEqual(T.tokensWithinTemplate(doc, caster).map(t => t.id), ["caster", "near"]);
 });

@@ -1,5 +1,5 @@
 import { MODULE_ID } from "../constants.js";
-import { actorToken, distance } from "./sneak-attack.js";
+import { actorToken, distance, lineOfEffect } from "./sneak-attack.js";
 import { setUserTargets } from "./area-targeting.js";
 
 export const BARDIC_MUSIC_RADIUS = 60;
@@ -38,7 +38,7 @@ export function bardicMusicTargets(actor, radius = BARDIC_MUSIC_RADIUS) {
     if (token.document?.hidden || (!game.user.isGM && !token.isVisible)) return false;
     if (!isFriendlyToken(token, caster)) return false;
     const value = distance(caster, token);
-    return Number.isFinite(value) && value <= maximum + 0.01;
+    return Number.isFinite(value) && value <= maximum + 0.01 && lineOfEffect(caster, token);
   });
   return { caster, tokens: [caster, ...tokens], radius: maximum };
 }

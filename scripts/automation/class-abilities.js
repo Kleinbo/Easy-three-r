@@ -1,6 +1,6 @@
 import { escapeHtml, MODULE_ID, ROUND_SECONDS } from "../constants.js";
 import { getCondition, setCondition } from "./conditions.js";
-import { actorToken, distance } from "./sneak-attack.js";
+import { actorToken, distance, lineOfEffect } from "./sneak-attack.js";
 import { setUserTargets } from "./area-targeting.js";
 import { hasFeat } from "./feats.js";
 
@@ -518,6 +518,7 @@ function tokensWithinRadius(actor, radius, { includeSelf = false, filter = null,
     }
     const value = distance(caster, token);
     if (!Number.isFinite(value) || value > radius + 0.01) return false;
+    if (!lineOfEffect(caster, token)) return false;
     return filter ? Boolean(filter(token)) : true;
   });
   return { caster, tokens, radius };
@@ -787,6 +788,7 @@ async function useTurnAbility(item, actor, kind) {
     .filter(token => turnTargetMatches(actor, token.actor, kind, element))
     .map(token => ({ token, distance: distance(caster, token), hd: actorHitDice(token.actor) }))
     .filter(entry => Number.isFinite(entry.distance) && entry.distance <= 60.01 && entry.hd <= maxHd)
+    .filter(entry => lineOfEffect(caster, entry.token))
     .sort((left, right) => left.distance - right.distance);
   const affected = [];
   const destroyed = [];
@@ -911,7 +913,7 @@ export function detectAlignmentTargets(actor, alignment, radius = 60) {
     .filter(token => !token.document?.hidden)
     .filter(token => {
       const value = distance(caster, token);
-      return Number.isFinite(value) && value <= radius + 0.01;
+      return Number.isFinite(value) && value <= radius + 0.01 && lineOfEffect(caster, token);
     })
     .map(token => ({ token, strength: detectAuraStrength(token.actor, alignment), distance: distance(caster, token) }))
     .filter(entry => entry.strength);

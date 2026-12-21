@@ -12,6 +12,8 @@ import {
   actorHitDice,
   DIRECT_ORDER_OPTIONS,
   directOrderAction,
+  directOrderTargets,
+  detectAlignmentTargets,
   detectAuraStrength,
   defensiveStanceDuration,
   initiativeBonusLevel,
@@ -140,6 +142,52 @@ test("第二批·侦测灵光强度与阵营过滤", () => {
   const good = { system: { attributes: { creatureType: "humanoid", hd: { total: 10 } }, details: { alignmentAxes: { goodEvil: "g" } } } };
   a.equal(detectAuraStrength(good, "e"), null);
   a.equal(detectAuraStrength(good, "g"), "faint");
+});
+
+test("第二批·墙壁阻挡直接命令与侦测阵营范围", () => {
+  globalThis.CONST = { GRID_TYPES: { SQUARE: 1 } };
+  globalThis.canvas = {
+    scene: { grid: { type: 1, units: "ft", distance: 5 } },
+    grid: { size: 100 },
+    tokens: { placeables: [] }
+  };
+  const caster = actor({ uuid: "caster-actor", id: "caster-id" });
+  const evilNear = actor({
+    name: "近处不死生物",
+    uuid: "near-actor",
+    id: "near-id",
+    system: {
+      ...actor().system,
+      attributes: { ...actor().system.attributes, creatureType: "undead", hd: { total: 3 } },
+      details: { alignmentAxes: { goodEvil: "e" } }
+    }
+  });
+  const evilBehindWall = actor({
+    name: "墙后不死生物",
+    uuid: "far-actor",
+    id: "far-id",
+    system: evilNear.system
+  });
+  const makeToken = (id, actorData, x, disposition = 1) => ({
+    id,
+    name: actorData.name,
+    actor: actorData,
+    x,
+    y: 0,
+    w: 100,
+    h: 100,
+    formula: undefined,
+    isVisible: true,
+    checkCollision: (q, { type }) => q.x > 400 && (type === "sight" || type === "move"),
+    document: { disposition, hidden: false, elevation: 0 }
+  });
+  globalThis.canvas.tokens.placeables = [
+    makeToken("caster", caster, 0),
+    makeToken("near", evilNear, 200),
+    makeToken("far", evilBehindWall, 500)
+  ];
+  a.deepEqual(directOrderTargets(caster, 30).map(token => token.id), ["caster", "near"]);
+  a.deepEqual(detectAlignmentTargets(caster, "e", 60).map(entry => entry.token.id), ["near"]);
 });
 
 test("第二批·防御姿态持续轮数与先攻加值等级", () => {

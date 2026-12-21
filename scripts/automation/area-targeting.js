@@ -1,4 +1,5 @@
 import { MODULE_ID } from "../constants.js";
+import { actorToken, pointLineOfEffect } from "./sneak-attack.js";
 
 export const AREA_TEMPLATE_AUTO_REMOVE_SETTING = "autoRemoveAreaTemplate";
 
@@ -75,6 +76,31 @@ export function tokenCenter(token) {
   return { x: x + width / 2, y: y + height / 2 };
 }
 
+function templateOrigin(doc) {
+  const x = Number(doc?.x);
+  const y = Number(doc?.y);
+  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+}
+
+/**
+ * Walls block an area effect between the template's origin and a target even
+ * when the target is geometrically inside the template. Returning the same
+ * list when no usable source token exists keeps pure geometry helpers and
+ * tests that do not construct collision-capable tokens working.
+ */
+function tokensWithLineOfEffect(tokens, doc, sourceToken) {
+  if (!sourceToken) return tokens;
+  const origin = templateOrigin(doc);
+  if (!origin) return tokens;
+  return tokens.filter(token => pointLineOfEffect(sourceToken, origin, token));
+}
+
+function casterTokenForTemplate(template) {
+  const item = template?.document?.item?.item ?? template?.item?.item ?? template?.item ?? template?.document?.item;
+  const actor = item?.actor ?? item?.parent;
+  return actor ? actorToken(actor) : null;
+}
+
 function angleDelta(a, b) {
   return ((a - b + 540) % 360) - 180;
 }
@@ -84,7 +110,7 @@ function angleDelta(a, b) {
  * depends on a drawn placeable (id + shape) and on D35E's measureStyle setting,
  * which is not ready immediately after a template document is created.
  */
-export function tokensWithinTemplate(doc) {
+export function tokensWithinTemplate(doc, sourceToken = null) {
   if (!doc || !canvas?.scene) return [];
   const dims = canvas.dimensions ?? {};
   const gridDistance = Number(dims.distance) || 5;
@@ -127,21 +153,21 @@ export function tokensWithinTemplate(doc) {
     return false;
   };
 
-  return tokens.filter(token => inside(tokenCenter(token)));
+  return tokensWithLineOfEffect(tokens.filter(token => inside(tokenCenter(token))), doc, sourceToken);
 }
 
-async function collectTokens(doc, fallbackTemplate = null) {
+async function collectTokens(doc, fallbackTemplate = null, sourceToken = null) {
   const placeable = doc?.object ?? canvas.templates?.get?.(doc?.id) ?? null;
   if (typeof placeable?.getTokensWithin === "function") {
-    const native = placeable.getTokensWithin();
-    if (native?.length) return native;
+    const native = Array.from(placeable.getTokensWithin() ?? []);
+    if (native.length) return tokensWithLineOfEffect(native, doc, sourceToken);
   }
   if (fallbackTemplate) {
     fallbackTemplate.document = doc;
-    const native = fallbackTemplate.getTokensWithin?.() ?? [];
-    if (native.length) return native;
+    const native = Array.from(fallbackTemplate.getTokensWithin?.() ?? []);
+    if (native.length) return tokensWithLineOfEffect(native, doc, sourceToken);
   }
-  return tokensWithinTemplate(doc);
+  return tokensWithinTemplate(doc, sourceToken);
 }
 
 function autoRemoveEnabled() {
@@ -252,7 +278,7 @@ export async function prepareAreaSpellCast(actor, item, point) {
   );
   if (!doc) throw new Error("范围模板放置失败。");
   await markPreparedTemplate(doc, item);
-  const tokens = await collectTokens(doc, template);
+  const tokens = await collectTokens(doc, template, findCasterToken(actor));
   const targeted = await setUserTargets(tokens);
   scheduleTemplateRemoval(doc, item);
   if (!targeted.length) ui.notifications?.info?.("Easy 3R：范围内没有可见目标。");
@@ -363,9 +389,10 @@ export async function installAreaTargeting() {
 
   const originalGetTokensWithin = AbilityTemplate.prototype.getTokensWithin;
   AbilityTemplate.prototype.getTokensWithin = function (...args) {
-    const native = originalGetTokensWithin.apply(this, args);
-    if (native?.length) return native;
-    return tokensWithinTemplate(this.document);
+    const native = Array.from(originalGetTokensWithin.apply(this, args) ?? []);
+    const caster = casterTokenForTemplate(this);
+    if (native.length) return tokensWithLineOfEffect(native, this.document, caster);
+    return tokensWithinTemplate(this.document, caster);
   };
 
   Hooks.on("renderDialog", onRenderDialog);

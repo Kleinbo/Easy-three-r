@@ -93,8 +93,33 @@ export function distance(a, b) {
 }
 
 export function clearLine(source, target, type = "sight") {
+  // Unit tests and unusual synthetic tokens may not carry Foundry's collision
+  // API. Without it we cannot prove a wall is in the way, so stay permissive.
+  if (typeof source?.checkCollision !== "function") return true;
   return centers(source).some(p => centers(target).some(q =>
     !source.checkCollision(q, { origin: p, type, mode: "any" })));
+}
+
+/**
+ * 3.5 line of effect: a solid wall blocks a spell/ability even when the target
+ * is inside the numeric range. Check both sight and movement walls so that
+ * glass/force barriers and opaque walls are treated consistently.
+ */
+export function lineOfEffect(source, target) {
+  return clearLine(source, target, "sight") && clearLine(source, target, "move");
+}
+
+export function clearPointLine(source, origin, target, type = "sight") {
+  if (typeof source?.checkCollision !== "function") return true;
+  const x = Number(origin?.x);
+  const y = Number(origin?.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return true;
+  return centers(target).some(q => !source.checkCollision(q, { origin: { x, y }, type, mode: "any" }));
+}
+
+export function pointLineOfEffect(source, origin, target) {
+  return clearPointLine(source, origin, target, "sight")
+    && clearPointLine(source, origin, target, "move");
 }
 
 export function incapacitated(actor) {
