@@ -374,6 +374,57 @@ test("HUD·画布坐标、目标预览、越界隐藏及清理", async () => {
   hud.clearActionDrag();
   a.equal(hud.dragPreview, null);
 });
+test("HUD·Rutz 2.5D 视图下仍可拖到 Token", async (t) => {
+  const { h, tok } = playerHud();
+  const previousElementFromPoint = document.elementFromPoint;
+  const previousGet = canvas.tokens.get;
+  const previousModule = game.modules.get("rutz-diorama");
+  const host = document.body.appendChild(document.createElement("div"));
+  host.id = "rutz-diorama";
+  host.getBoundingClientRect = () => ({ left: 0, top: 0, right: 800, bottom: 600 });
+  const view = host.appendChild(document.createElement("canvas"));
+  document.elementFromPoint = () => view;
+  const target = { ...tok, name: "ally", center: { x: 50, y: 50 }, setTarget: async () => {} };
+  canvas.tokens.get = (id) => (id === target.id ? target : null);
+  game.modules.set("rutz-diorama", {
+    active: true,
+    api: {
+      isOpen: true,
+      view: {
+        pickAt: (x, y) => x === 10 && y === 20 ? { type: "token", id: target.id } : { type: "cell", col: 0, row: 0 },
+      },
+      groundSpot: () => ({ mid: { x: 50, y: 50 }, exact: { x: 51, y: 52 } }),
+      tokenTipPoint: () => ({ x: 70, y: 80 }),
+    },
+  });
+  try {
+    a.equal(h.isPointOverCanvas(10, 20), true);
+    a.equal(h.tokenAtClientPoint(10, 20), target);
+    a.deepEqual(h.canvasPointToWorld(10, 20), { x: 51, y: 52 });
+    a.deepEqual(h.tokenScreenCenter(target), { x: 70, y: 80 });
+    const spy = t.mock.method(h, "handle", async () => {});
+    const event = {
+      target: view, clientX: 10, clientY: 20,
+      preventDefault() {}, stopPropagation() {}, dataTransfer: {},
+    };
+    h.beginActionDrag({ action: "use", itemId: "a" }, event);
+    h.onActionDragOver(event);
+    a.equal(event.dataTransfer.dropEffect, "copy");
+    a.match(h.dragPreview.label.textContent, /ally/);
+    h.onActionDrop(event);
+    await tick();
+    a.equal(h.actionDrag, null);
+    a.equal(spy.mock.callCount(), 1);
+  } finally {
+    document.elementFromPoint = previousElementFromPoint;
+    if (previousGet === undefined) delete canvas.tokens.get;
+    else canvas.tokens.get = previousGet;
+    if (previousModule === undefined) game.modules.delete("rutz-diorama");
+    else game.modules.set("rutz-diorama", previousModule);
+    canvas.tokens.controlled = [token];
+    host.remove();
+  }
+});
 test("月历·添加每年事件、删除及设置日期", async () => {
   openCalendarWeather();
   const app = last;

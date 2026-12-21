@@ -17,6 +17,19 @@ import { isAreaAction } from "./automation/area-targeting.js";
 
 const App = foundry.applications.api.HandlebarsApplicationMixin(foundry.applications.api.ApplicationV2);
 
+function rutzModule() {
+  const module = game.modules?.get?.("rutz-diorama");
+  return module?.active ? module : null;
+}
+
+function rutzApi() {
+  return rutzModule()?.api ?? null;
+}
+
+function rutzHost() {
+  return document.getElementById("rutz-diorama");
+}
+
 export class ThreeRCombatHud extends App {
   static DEFAULT_OPTIONS = {
     id: "three-r-combat-hud", classes: ["trh-root"], tag: "div",
@@ -344,6 +357,19 @@ export class ThreeRCombatHud extends App {
   }
 
   isPointOverCanvas(clientX, clientY) {
+    const rutz = rutzApi();
+    if (rutz?.isOpen) {
+      const host = rutzHost();
+      if (!host) return false;
+      const rect = host.getBoundingClientRect();
+      if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return false;
+      const top = document.elementFromPoint(clientX, clientY);
+      if (!top) return false;
+      // Rutz's own panels sit inside the view host. Do not treat their
+      // controls as map space.
+      if (top.closest?.(".rdio-panel, .rdio-help, .rdio-tiledrop, .rdio-settings-window")) return false;
+      return top === host || host.contains(top);
+    }
     const view = this.canvasView();
     if (!view) return false;
     const rect = view.getBoundingClientRect();
@@ -353,6 +379,11 @@ export class ThreeRCombatHud extends App {
   }
 
   canvasPointToWorld(clientX, clientY) {
+    const rutz = rutzApi();
+    if (rutz?.isOpen) {
+      const spot = rutz.groundSpot?.({ clientX, clientY });
+      return spot?.exact ?? null;
+    }
     const view = this.canvasView();
     const transform = canvas?.stage?.worldTransform;
     if (!view || !transform?.applyInverse) return null;
@@ -361,6 +392,14 @@ export class ThreeRCombatHud extends App {
   }
 
   tokenAtClientPoint(clientX, clientY) {
+    const rutz = rutzApi();
+    if (rutz?.isOpen) {
+      const hit = rutz.view?.pickAt?.(clientX, clientY);
+      if (hit?.type !== "token") return null;
+      return canvas?.tokens?.get?.(hit.id)
+        ?? canvas?.tokens?.placeables?.find?.(token => token.id === hit.id)
+        ?? null;
+    }
     const world = this.canvasPointToWorld(clientX, clientY);
     if (!world) return null;
     const grid = Number(canvas?.grid?.size) || 100;
@@ -382,6 +421,11 @@ export class ThreeRCombatHud extends App {
   }
 
   tokenScreenCenter(token) {
+    const rutz = rutzApi();
+    if (rutz?.isOpen && token?.id) {
+      const point = rutz.tokenTipPoint?.(token.id);
+      if (point) return point;
+    }
     const view = this.canvasView();
     const transform = canvas?.stage?.worldTransform;
     if (!view || !transform?.apply || !token?.center) return null;
